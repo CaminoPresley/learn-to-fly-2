@@ -1,0 +1,140 @@
+# Checks the code, then builds, smoke-tests and install-tests the packages on every OS.
+# CI and releases both call this, so a release ships exactly what CI exercises.
+name: Build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust-port
+
+jobs:
+  check:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check
+      - name: Install system libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends libasound2-dev libudev-dev libwayland-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust-port
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  package:
+    name: package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: blacksmith-4vcpu-ubuntu-2404
+          - os: windows
+            runner: blacksmith-4vcpu-windows-2025
+          - os: macos
+            runner: blacksmith-6vcpu-macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      # Same flags as packaging/windows/package.ps1, so the tests share its dependency builds.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust-port
+
+      # The check job covers Linux. Release mode shares dependency builds with the package.
+      - name: Lint and test (Windows)
+        if: matrix.os == 'windows'
+        run: |
+          cargo clippy --workspace --all-targets --locked --release -- -D warnings
+          cargo test --workspace --locked --release
+      - name: Lint and test (macOS)
+        if: matrix.os == 'macos'
+        run: |
+          cargo clippy --workspace --all-targets --locked --release --target aarch64-apple-darwin -- -D warnings
+          cargo test --workspace --locked --release --target aarch64-apple-darwin
+
+      - name: Package (Linux)
+        if: matrix.os == 'linux'
+        run: packaging/linux/package.sh
+      - name: Package (Windows)
+        if: matrix.os == 'windows'
+        shell: powershell
+        run: packaging/windows/package.ps1
+      - name: Package (macOS)
+        if: matrix.os == 'macos'
+        run: packaging/macos/package.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.os }}
+          path: rust-port/dist/*
+          if-no-files-found: error
+
+      # Each test installs from a local server with the real installer, waits for the game it
+      # starts to save a screenshot (LTF_SHOT) and quit, updates over the top, then uninstalls.
+      - name: Install a virtual display and software Vulkan
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 \
+            libasound2t64 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 desktop-file-utils
+      - name: Install and launch (Linux)
+        if: matrix.os == 'linux'
+        timeout-minutes: 10
+        run: xvfb-run -a -s "-screen 0 1600x1200x24" packaging/test-install.sh
+      - name: Install and launch (macOS)
+        if: matrix.os == 'macos'
+        timeout-minutes: 10
+        run: packaging/test-install.sh
+      - name: Install and launch (Windows)
+        if: matrix.os == 'windows'
+        timeout-minutes: 10
+        shell: powershell # 5.1, which every Windows PC has
+        run: packaging/test-install.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshot-${{ matrix.os }}
+          path: rust-port/target/smoke/*
+          if-no-files-found: ignore
+
+  checksums:
+    needs: [check, package]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: rust-port/dist
+      - run: cd dist && sha256sum -- * | tee /tmp/SHA256SUMS && mv /tmp/SHA256SUMS .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: rust-port/dist/*
+          if-no-files-found: error

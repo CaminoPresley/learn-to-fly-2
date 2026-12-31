@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  # No `paths:` filter here: a workflow skipped by one never reports its required check.
+  # The `changes` job skips the expensive work instead, and `CI passed` always reports.
+  pull_request:
+  push:
+    branches: [main, "rust-port*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 5
+    outputs:
+      game: ${{ steps.diff.outputs.game }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A new branch or a force push has no usable base, so build it.
+          if files=$(git diff --name-only "$BASE...HEAD") &&
+            ! grep -qE '^(rust-port/|\.github/workflows/|LICENSE\.md$)' <<<"$files"; then
+            echo "game=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "game=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.game == 'true'
+    uses: ./.github/workflows/build.yml
+
+  # Make this the required check.
+  passed:
+    name: CI passed
+    needs: [changes, build]
+    if: always()
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          GAME: ${{ needs.changes.outputs.game }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "changes=$CHANGES game=$GAME build=$BUILD"
+          [ "$CHANGES" = success ]
+          [ "$BUILD" = success ] || { [ "$BUILD" = skipped ] && [ "$GAME" = false ]; }
