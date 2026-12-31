@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Installs the package in dist/ with install.sh from a local server, waits for the game it starts
+# to save a screenshot, updates, then uninstalls. It installs into your real home directory.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. packaging/app.env
+
+if [ "$(uname)" = Darwin ]; then
+  installed="$HOME/Applications/$TITLE.app"
+  sums() { shasum -a 256 "$@"; }
+else
+  installed="$HOME/.local/bin/$BIN"
+  sums() { sha256sum "$@"; }
+fi
+if [ -e "$installed" ]; then
+  echo "$installed already exists: uninstall it first" >&2
+  exit 1
+fi
+
+work=$(mktemp -d)
+mkdir -p target/smoke
+shot=$PWD/target/smoke/screenshot.png
+log=$PWD/target/smoke/game.log
+rm -f "$shot" "$log"
+cp dist/"$BIN"-* "$work"
+(cd "$work" && sums "$BIN"-* > SHA256SUMS)
+port=${PORT:-8765}
+python3 -m http.server "$port" --bind 127.0.0.1 --directory "$work" >/dev/null 2>&1 &
+server=$!
+trap 'kill $server; rm -rf "$work"; [ "$(uname)" != Darwin ] || launchctl unsetenv LTF_SHOT' EXIT
+until curl -fs "http://127.0.0.1:$port/" >/dev/null; do sleep 0.2; done
+export LTF_BASE_URL=http://127.0.0.1:$port
+
+echo "== A bad checksum must stop the install"
+cp "$work/SHA256SUMS" "$work/good"
+sed 's/^......../00000000/' "$work/good" > "$work/SHA256SUMS"
+if LTF_NO_START=1 sh < install.sh; then
+  echo "install.sh accepted a bad checksum" >&2
+  exit 1
+fi
+[ ! -e "$installed" ]
+mv "$work/good" "$work/SHA256SUMS"
+
+echo "== Install and start"
+# `open` starts apps through launchd, which does not pass on this shell's environment.
+[ "$(uname)" != Darwin ] || launchctl setenv LTF_SHOT "$shot"
+LTF_SHOT=$shot LTF_LOG=$log sh < install.sh
+for _ in $(seq 240); do
+  [ ! -s "$shot" ] || break
+  sleep 0.5
+done
+sleep 2
+[ ! -f "$log" ] || cat "$log"
+file "$shot" | grep "PNG image"
+if pgrep -x "$BIN"; then
+  echo "the game did not quit" >&2
+  exit 1
+fi
+
+echo "== Update"
+LTF_NO_START=1 sh < install.sh
+[ -e "$installed" ]
+if [ "$(uname)" != Darwin ]; then
+  desktop-file-validate "$HOME/.local/share/applications/$BIN.desktop"
+fi
+
+echo "== Uninstall"
+LTF_UNINSTALL=1 sh < install.sh
+[ ! -e "$installed" ]
+echo "All good"
