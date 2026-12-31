@@ -1,0 +1,15 @@
+[package]
+name = "learn-to-fly-2"
+description = "Unofficial Rust and Bevy port of Learn to Fly 2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-core = { path = "../core" }
+bevy = { version = "0.20.1", features = ["wav"] }
+serde.workspace = true
+serde_json.workspace = true
+directories = "6"
