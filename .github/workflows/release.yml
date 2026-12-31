@@ -50,6 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::$GITHUB_REF_NAME moved to $tagged after this build began"
+            exit 1
+          fi
           . rust-port/packaging/app.env
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$TITLE $GITHUB_REF_NAME" \

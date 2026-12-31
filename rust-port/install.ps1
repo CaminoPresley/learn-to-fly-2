@@ -42,17 +42,23 @@
         if ((Get-FileHash -Algorithm SHA256 "$tmp\$asset").Hash -ne $want) { throw "$asset does not match its checksum, so nothing was installed." }
 
         New-Item -ItemType Directory -Force $dir | Out-Null
-        try { Copy-Item -Force "$tmp\$asset" $exe }
-        catch [IO.IOException] { throw "Could not replace $exe. If $title is running, close it and try again." }
+        # Copies beside the old version, then swaps, so that one stays until this one is complete.
+        try {
+            Copy-Item -Force "$tmp\$asset" "$exe.new"
+            if (Test-Path $exe) { [IO.File]::Replace("$exe.new", $exe, [NullString]::Value) }
+            else { Move-Item "$exe.new" $exe }
+        }
+        catch {
+            Remove-Item -Force -ErrorAction SilentlyContinue "$exe.new"
+            if (Get-Process $bin -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) {
+                throw "$title is running, so it was not updated. Close it and try again."
+            }
+            throw "Could not write ${exe}: $($_.Exception.Message)"
+        }
     }
     finally {
         Remove-Item -Recurse -Force $tmp
     }
-
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-    $link.TargetPath = $exe
-    $link.WorkingDirectory = $dir
-    $link.Save()
 
     # An entry in Settings > Apps, with the script it runs to uninstall.
     Set-Content -Encoding UTF8 "$dir\uninstall.ps1" @"
@@ -80,6 +86,13 @@ Remove-Item -Recurse -Force `$PSScriptRoot
     'NoModify', 'NoRepair' | ForEach-Object { New-ItemProperty $entry -Name $_ -Value 1 -PropertyType DWord | Out-Null }
     New-ItemProperty $entry -Name EstimatedSize -Value ([int]((Get-Item $exe).Length / 1KB)) -PropertyType DWord | Out-Null
 
-    Write-Host "Installed $title. Find it in the Start menu."
+    try {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+        $link.TargetPath = $exe
+        $link.WorkingDirectory = $dir
+        $link.Save()
+        Write-Host "Installed $title. Find it in the Start menu."
+    }
+    catch { Write-Warning "Installed $exe, but could not add it to the Start menu: $($_.Exception.Message)" }
     if (-not $env:LTF_NO_START) { Start-Process $exe -WorkingDirectory $dir }
 }

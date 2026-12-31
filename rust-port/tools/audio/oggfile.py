@@ -3,7 +3,7 @@
 The last page of a Vorbis file says where the audio really ends, and the
 decoder trims to it. lewton, which Bevy uses, counts from the previous page and
 miscounts when that page ends between a long and a short block, or when there
-is no previous page. Loops then come out up to 64 samples long and the flight
+is no previous page. Loops then come out up to 64 samples long and music
 layers, which must stay in step, drift apart. Splitting the last page between
 two blocks of equal size gives lewton a good place to count from; other
 decoders are indifferent.

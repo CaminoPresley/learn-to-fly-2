@@ -7,9 +7,12 @@ cd "$(dirname "$0")/.."
 
 if [ "$(uname)" = Darwin ]; then
   installed="$HOME/Applications/$TITLE.app"
+  binary="$installed/Contents/MacOS/$BIN"
   sums() { shasum -a 256 "$@"; }
 else
   installed="$HOME/.local/bin/$BIN"
+  binary=$installed
+  data=${XDG_DATA_HOME:-$HOME/.local/share}
   sums() { sha256sum "$@"; }
 fi
 if [ -e "$installed" ]; then
@@ -58,13 +61,26 @@ if pgrep -x "$BIN"; then
 fi
 
 echo "== Update"
+packaged=$(sums < "$binary")
+echo "an old version" > "$binary"
 LTF_NO_START=1 sh < install.sh
-[ -e "$installed" ]
-if [ "$(uname)" != Darwin ]; then
-  desktop-file-validate "$HOME/.local/share/applications/$BIN.desktop"
+[ "$(sums < "$binary")" = "$packaged" ]
+[ -x "$binary" ]
+if [ "$(uname)" = Darwin ]; then
+  codesign --verify --deep --strict "$installed"
+  leftovers=$(find "$HOME/Applications" -maxdepth 1 -name ".$BIN.*")
+else
+  desktop-file-validate "$data/applications/$BIN.desktop"
+  leftovers=$(find "$HOME/.local/bin" "$data" -name "*$BIN*.new")
 fi
+[ -z "$leftovers" ]
 
 echo "== Uninstall"
 LTF_UNINSTALL=1 sh < install.sh
 [ ! -e "$installed" ]
+if [ "$(uname)" != Darwin ]; then
+  for file in applications/$BIN.desktop icons/hicolor/512x512/apps/$BIN.png doc/$BIN; do
+    [ ! -e "$data/$file" ]
+  done
+fi
 echo "All good"

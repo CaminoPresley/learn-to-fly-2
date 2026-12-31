@@ -33,6 +33,29 @@ sha256() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
+# Copies beside the target, then swaps, so the old version stays until the new one is complete.
+# This works even while the old one is running.
+place() {
+  cp "$1" "$2.new" && chmod "$3" "$2.new" && mv -f "$2.new" "$2" || fail "could not write $2"
+}
+
+# Removes the working files, and puts the old Mac app back if the swap did not finish.
+cleanup() {
+  if [ -n "$stage" ] && [ -e "$stage/old.app" ] && [ ! -e "$app" ]; then
+    mv "$stage/old.app" "$app"
+  fi
+  rm -rf "$tmp" ${stage:+"$stage"}
+}
+
+# Whether to start the game now.
+wants_start() {
+  [ -z "${LTF_NO_START:-}" ] || return 1
+  if pgrep -u "$(id -u)" -x "$bin" >/dev/null 2>&1; then
+    echo "$title is still running. Close it and start it again to play this version."
+    return 1
+  fi
+}
+
 # Runs only once the whole script has arrived, so a dropped connection cannot half-install.
 main() {
   [ "$(id -u)" != 0 ] || fail "run this as your normal user, without sudo"
@@ -67,8 +90,10 @@ main() {
     url=$releases/latest/download
   fi
 
+  stage=
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  trap cleanup EXIT
+  trap 'exit 1' HUP INT TERM
   echo "Downloading $title..."
   fetch "$url/SHA256SUMS" "$tmp/SHA256SUMS"
   fetch "$url/$asset" "$tmp/$asset"
@@ -77,39 +102,50 @@ main() {
   [ "$(sha256 "$tmp/$asset")" = "$want" ] || fail "$asset does not match its checksum, so nothing was installed"
 
   if [ "$(uname -s)" = Darwin ]; then
-    ditto -x -k "$tmp/$asset" "$tmp/out"
     mkdir -p "$HOME/Applications"
-    rm -rf "$app"
-    mv "$tmp/out/$title.app" "$app"
+    stage=$(mktemp -d "$HOME/Applications/.$bin.XXXXXX")
+    ditto -x -k "$tmp/$asset" "$stage"
+    [ ! -e "$app" ] || mv "$app" "$stage/old.app"
+    mv "$stage/$title.app" "$app" || fail "could not write $app"
     echo "Installed $app"
-    [ -n "${LTF_NO_START:-}" ] || open "$app"
+    if wants_start; then open "$app"; fi
     return
   fi
 
   tar -xzf "$tmp/$asset" -C "$tmp"
+  missing=$(ldd "$tmp/$bin/$bin" 2>&1 | grep "not found" || true)
+  [ -z "$missing" ] || fail "this system lacks something the game needs, so nothing was installed:
+$missing"
   mkdir -p "$HOME/.local/bin" "$data/applications" "${icon%/*}" "${license%/*}"
-  # Moving into place replaces the file even while an old copy of the game is running.
-  chmod 755 "$tmp/$bin/$bin"
-  mv -f "$tmp/$bin/$bin" "$exe"
-  mv -f "$tmp/$bin/icon.png" "$icon"
-  mv -f "$tmp/$bin/LICENSE.md" "$license"
-  cat > "$entry" <<EOF
+  # A desktop entry unescapes strings first and then the quoted command.
+  quoted=$(printf '%s' "$exe" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')
+  cat > "$tmp/entry" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$title
 Comment=$comment
-Exec="$exe"
-Icon=$icon
+Exec="$quoted"
+Icon=$(printf '%s' "$icon" | sed 's/\\/\\\\/g')
 Categories=Game;ArcadeGame;
 StartupWMClass=$bin
 EOF
+  place "$tmp/$bin/$bin" "$exe" 755
+  place "$tmp/$bin/icon.png" "$icon" 644
+  place "$tmp/$bin/LICENSE.md" "$license" 644
+  place "$tmp/entry" "$entry" 644
   echo "Installed $title. Find it in your applications menu, or run $exe"
-  if [ -n "${LTF_NO_START:-}" ]; then
+  if ! wants_start; then
     return
   elif [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     echo "No desktop session here, so the game was not started."
   else
-    nohup "$exe" >"${LTF_LOG:-/dev/null}" 2>&1 </dev/null &
+    log=${LTF_LOG:-$tmp/log}
+    nohup "$exe" >"$log" 2>&1 </dev/null &
+    sleep 2
+    if ! kill -0 $! 2>/dev/null && ! wait $!; then
+      tail -n 20 "$log" >&2
+      fail "the game is installed but could not start"
+    fi
   fi
 }
 

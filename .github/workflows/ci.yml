@@ -30,7 +30,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # A new branch or a force push has no usable base, so build it.
-          if files=$(git diff --name-only "$BASE...HEAD") &&
+          if files=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE...HEAD") &&
             ! grep -qE '^(rust-port/|\.github/workflows/|LICENSE\.md$)' <<<"$files"; then
             echo "game=false" >> "$GITHUB_OUTPUT"
           else

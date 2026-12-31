@@ -70,8 +70,22 @@ try {
 
     '== Update'
     $env:LTF_NO_START = '1'
+    Set-Content "$dir\$bin.exe" 'an old version'
     Invoke-RestMethod "$url/install.ps1" | Invoke-Expression
     Assert ((Get-FileHash "$dir\$bin.exe").Hash -eq $hash) 'the installed game is not the packaged one'
+    Assert (-not (Test-Path "$dir\*.new")) 'the update left files behind'
+
+    '== An update while the game runs must say so and change nothing'
+    # Any program under the game's name will do.
+    Copy-Item "$env:SystemRoot\System32\ping.exe" "$dir\$bin.exe"
+    $running = Start-Process "$dir\$bin.exe" '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+    $message = ''
+    try { Invoke-RestMethod "$url/install.ps1" | Invoke-Expression } catch { $message = "$_" }
+    $running | Stop-Process -PassThru | Wait-Process
+    Assert ($message -like '*is running*') "updating a running game said: $message"
+    Assert (Test-Path "$dir\$bin.exe") 'the running game was removed'
+    Invoke-RestMethod "$url/install.ps1" | Invoke-Expression
+    Assert ((Get-FileHash "$dir\$bin.exe").Hash -eq $hash) 'the update after closing the game failed'
 
     '== Uninstall, the way Settings > Apps does it'
     $command = (Get-ItemProperty $entry).QuietUninstallString
