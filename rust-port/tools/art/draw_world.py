@@ -97,8 +97,10 @@ for k, (w, h) in enumerate(CLOUD_SIZES):
     top = min(y - r for _, y, r in CLOUDS[k])
     sx, sy = w / (right - left), h / (38 - top)
     art = at(-(left + right) / 2 * sx, -(top + 38) / 2 * sy, cloud(k), sx=sx, sy=sy)
-    frames = [art] + [blur(s, art, sy=.6 + i * .5) for i, s in enumerate((9, 20, 40))]
-    asset(f"clouds/cloud-{k + 1}.png", w + 160, h + 20, frames, cols=1, anchor=(w / 2 + 80, h / 2 + 10), scale=1.5,
+    # The game shows them at up to 2.5 times their size, so blur upwards as well: a sideways blur alone
+    # leaves a hard step above every lobe.
+    frames = [art] + [blur(s, art, sy=sy) for s, sy in ((9, 2.5), (18, 5), (32, 8))]
+    asset(f"clouds/cloud-{k + 1}.png", w + 200, h + 60, frames, cols=1, anchor=(w / 2 + 100, h / 2 + 30), scale=2.5,
           use="cloud, frame 0 sharp to 3 streaked: pick by the blur value (0-400) of blurClouds, L6920")
 
 # --- ground ------------------------------------------------------------------------------------

@@ -39,7 +39,7 @@ $server = Start-Job -ArgumentList $port, $work.FullName {
     } until ($context.Request.Url.LocalPath -eq '/stop')
 }
 $url = "http://localhost:$port"
-$saved = $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_NO_START
+$saved = $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_SHOT_WINDOW, $env:LTF_SHOT_FRAMES, $env:LTF_NO_START
 try {
     $env:LTF_BASE_URL = $url
     for ($i = 0; ; $i++) {
@@ -59,6 +59,7 @@ try {
     '== Install and start'
     $env:LTF_NO_START = $null
     $env:LTF_SHOT = $shot
+    $env:LTF_SHOT_WINDOW = '1'
     $started = [Diagnostics.Stopwatch]::StartNew()
     Invoke-RestMethod "$url/install.ps1" | Invoke-Expression
     for ($i = 0; $i -lt 240 -and -not (Test-Path $shot); $i++) { Start-Sleep -Milliseconds 500 }
@@ -76,16 +77,16 @@ try {
     Assert (-not (Test-Path "$dir\*.new")) 'the update left files behind'
 
     '== An update while the game runs must say so and change nothing'
-    # Any program under the game's name will do.
-    Copy-Item "$env:SystemRoot\System32\ping.exe" "$dir\$bin.exe"
-    $running = Start-Process "$dir\$bin.exe" '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+    $env:LTF_SHOT = "$work\never.png"
+    $env:LTF_SHOT_FRAMES = '1000000'
+    $running = Start-Process "$dir\$bin.exe" -PassThru
+    Start-Sleep -Seconds 2
+    Assert (-not $running.HasExited) 'the game did not keep running'
     $message = ''
     try { Invoke-RestMethod "$url/install.ps1" | Invoke-Expression } catch { $message = "$_" }
     $running | Stop-Process -PassThru | Wait-Process
     Assert ($message -like '*is running*') "updating a running game said: $message"
-    Assert (Test-Path "$dir\$bin.exe") 'the running game was removed'
-    Invoke-RestMethod "$url/install.ps1" | Invoke-Expression
-    Assert ((Get-FileHash "$dir\$bin.exe").Hash -eq $hash) 'the update after closing the game failed'
+    Assert ((Get-FileHash "$dir\$bin.exe").Hash -eq $hash) 'the running game was changed'
 
     '== Uninstall, the way Settings > Apps does it'
     $command = (Get-ItemProperty $entry).QuietUninstallString
@@ -97,7 +98,7 @@ try {
     'All good'
 }
 finally {
-    $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_NO_START = $saved
+    $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_SHOT_WINDOW, $env:LTF_SHOT_FRAMES, $env:LTF_NO_START = $saved
     # Stop-Job would wait two minutes for the blocked listener, so ask it to finish.
     try { Invoke-WebRequest -UseBasicParsing "$url/stop" | Out-Null } catch { } # 404
     Wait-Job $server -Timeout 10 | Remove-Job

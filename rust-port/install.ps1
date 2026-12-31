@@ -31,6 +31,10 @@
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$title.lnk"
     $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$bin"
 
+    if (Get-Process $bin -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) {
+        throw "$title is running, so it was not updated. Close it and try again."
+    }
+
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
     New-Item -ItemType Directory $tmp | Out-Null
     try {
@@ -50,9 +54,6 @@
         }
         catch {
             Remove-Item -Force -ErrorAction SilentlyContinue "$exe.new"
-            if (Get-Process $bin -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) {
-                throw "$title is running, so it was not updated. Close it and try again."
-            }
             throw "Could not write ${exe}: $($_.Exception.Message)"
         }
     }

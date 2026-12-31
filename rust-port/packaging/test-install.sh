@@ -30,7 +30,7 @@ cp dist/"$BIN"-* "$work"
 port=${PORT:-8765}
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$work" >/dev/null 2>&1 &
 server=$!
-trap 'kill $server; rm -rf "$work"; [ "$(uname)" != Darwin ] || launchctl unsetenv LTF_SHOT' EXIT
+trap 'kill $server; rm -rf "$work"; [ "$(uname)" != Darwin ] || launchctl unsetenv LTF_SHOT LTF_SHOT_WINDOW' EXIT
 until curl -fs "http://127.0.0.1:$port/" >/dev/null; do sleep 0.2; done
 export LTF_BASE_URL=http://127.0.0.1:$port
 
@@ -46,8 +46,8 @@ mv "$work/good" "$work/SHA256SUMS"
 
 echo "== Install and start"
 # `open` starts apps through launchd, which does not pass on this shell's environment.
-[ "$(uname)" != Darwin ] || launchctl setenv LTF_SHOT "$shot"
-LTF_SHOT=$shot LTF_LOG=$log sh < install.sh
+[ "$(uname)" != Darwin ] || launchctl setenv LTF_SHOT "$shot" LTF_SHOT_WINDOW 1
+LTF_SHOT_WINDOW=1 LTF_SHOT=$shot LTF_LOG=$log sh < install.sh
 for _ in $(seq 240); do
   [ ! -s "$shot" ] || break
   sleep 0.5
