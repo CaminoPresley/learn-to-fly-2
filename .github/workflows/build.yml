@@ -19,7 +19,18 @@ defaults:
 
 jobs:
   check:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    name: check (${{ matrix.os }})
+    strategy: &systems
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: blacksmith-4vcpu-ubuntu-2404
+          - os: windows
+            runner: blacksmith-4vcpu-windows-2025
+          - os: macos
+            runner: blacksmith-6vcpu-macos-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,6 +39,7 @@ jobs:
       - run: rustup toolchain install
       - run: cargo fmt --all --check
       - name: Install system libraries
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends libasound2-dev libudev-dev libwayland-dev
@@ -39,22 +51,9 @@ jobs:
 
   package:
     name: package (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: linux
-            runner: blacksmith-4vcpu-ubuntu-2404
-          - os: windows
-            runner: blacksmith-4vcpu-windows-2025
-          - os: macos
-            runner: blacksmith-6vcpu-macos-latest
+    strategy: *systems
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    env:
-      # Same flags as packaging/windows/package.ps1, so the tests share its dependency builds.
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,18 +62,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust-port
-
-      # The check job covers Linux. Release mode shares dependency builds with the package.
-      - name: Lint and test (Windows)
-        if: matrix.os == 'windows'
-        run: |
-          cargo clippy --workspace --all-targets --locked --release -- -D warnings
-          cargo test --workspace --locked --release
-      - name: Lint and test (macOS)
-        if: matrix.os == 'macos'
-        run: |
-          cargo clippy --workspace --all-targets --locked --release --target aarch64-apple-darwin -- -D warnings
-          cargo test --workspace --locked --release --target aarch64-apple-darwin
 
       - name: Package (Linux)
         if: matrix.os == 'linux'

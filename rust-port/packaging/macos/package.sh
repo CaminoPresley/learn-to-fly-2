@@ -8,8 +8,7 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 arm=aarch64-apple-darwin
 intel=x86_64-apple-darwin
 rustup target add "$arm" "$intel"
-cargo build --release --locked -p "$BIN" --target "$arm"
-cargo build --release --locked -p "$BIN" --target "$intel"
+cargo build --release --locked -p "$BIN" --target "$arm" --target "$intel"
 
 app="target/package/$TITLE.app"
 rm -rf target/package

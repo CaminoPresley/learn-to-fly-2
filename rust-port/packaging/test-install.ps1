@@ -20,8 +20,25 @@ Copy-Item "dist\$name" $work
 Copy-Item install.ps1 $work
 $hash = (Get-FileHash "dist\$name").Hash.ToLower()
 $port = 8765
-$server = Start-Process python "-m http.server $port --bind 127.0.0.1 --directory `"$work`"" -PassThru -WindowStyle Hidden
-$url = "http://127.0.0.1:$port"
+$server = Start-Job -ArgumentList $port, $work.FullName {
+    param($port, $root)
+    $listener = New-Object Net.HttpListener
+    $listener.Prefixes.Add("http://localhost:$port/")
+    $listener.Start()
+    while ($true) {
+        $context = $listener.GetContext()
+        $file = Join-Path $root ([IO.Path]::GetFileName($context.Request.Url.LocalPath))
+        if (Test-Path -PathType Leaf $file) {
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $context.Response.ContentType = 'text/plain'
+            $context.Response.ContentLength64 = $bytes.Length
+            $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
+        else { $context.Response.StatusCode = 404 }
+        $context.Response.Close()
+    }
+}
+$url = "http://localhost:$port"
 $saved = $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_NO_START
 try {
     $env:LTF_BASE_URL = $url
@@ -65,6 +82,7 @@ try {
 }
 finally {
     $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_NO_START = $saved
-    Stop-Process $server -ErrorAction SilentlyContinue
+    Stop-Job $server
+    Remove-Job $server
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
