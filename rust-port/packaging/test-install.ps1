@@ -25,7 +25,7 @@ $server = Start-Job -ArgumentList $port, $work.FullName {
     $listener = New-Object Net.HttpListener
     $listener.Prefixes.Add("http://localhost:$port/")
     $listener.Start()
-    while ($true) {
+    do {
         $context = $listener.GetContext()
         $file = Join-Path $root ([IO.Path]::GetFileName($context.Request.Url.LocalPath))
         if (Test-Path -PathType Leaf $file) {
@@ -36,7 +36,7 @@ $server = Start-Job -ArgumentList $port, $work.FullName {
         }
         else { $context.Response.StatusCode = 404 }
         $context.Response.Close()
-    }
+    } until ($context.Request.Url.LocalPath -eq '/stop')
 }
 $url = "http://localhost:$port"
 $saved = $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_NO_START
@@ -84,7 +84,8 @@ try {
 }
 finally {
     $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_NO_START = $saved
-    Stop-Job $server
-    Remove-Job $server
+    # Stop-Job would wait two minutes for the blocked listener, so ask it to finish.
+    try { Invoke-WebRequest -UseBasicParsing "$url/stop" | Out-Null } catch { } # 404
+    Wait-Job $server -Timeout 10 | Remove-Job
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
