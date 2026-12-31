@@ -59,12 +59,13 @@ try {
     '== Install and start'
     $env:LTF_NO_START = $null
     $env:LTF_SHOT = $shot
+    $started = [Diagnostics.Stopwatch]::StartNew()
     Invoke-RestMethod "$url/install.ps1" | Invoke-Expression
     for ($i = 0; $i -lt 240 -and -not (Test-Path $shot); $i++) { Start-Sleep -Milliseconds 500 }
     Assert (Test-Path $shot) 'the game did not save a screenshot'
     Wait-Process -Name $bin -Timeout 20 -ErrorAction SilentlyContinue
     Assert (-not (Get-Process $bin -ErrorAction SilentlyContinue)) 'the game did not quit'
-    "Screenshot: $((Get-Item $shot).Length) bytes"
+    "Screenshot after $([int]$started.Elapsed.TotalSeconds)s, $((Get-Item $shot).Length) bytes"
     Assert (Test-Path $shortcut) 'no Start menu shortcut'
 
     '== Update'
@@ -74,7 +75,8 @@ try {
 
     '== Uninstall, the way Settings > Apps does it'
     $command = (Get-ItemProperty $entry).QuietUninstallString
-    cmd /c "`"$command`""
+    $code = (New-Object -ComObject WScript.Shell).Run($command, 0, $true)
+    Assert ($code -eq 0) "the uninstaller failed with code $code"
     Assert (-not (Test-Path $dir)) "$dir is still there"
     Assert (-not (Test-Path $shortcut)) 'the shortcut is still there'
     Assert (-not (Test-Path $entry)) 'the Apps entry is still there'

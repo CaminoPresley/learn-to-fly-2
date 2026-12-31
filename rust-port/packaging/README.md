@@ -11,6 +11,8 @@ One build makes every download. CI (`ci.yml`) and releases (`release.yml`) both 
 
 Names never include the version, so `https://github.com/CaminoPresley/learn-to-fly-2/releases/latest/download/<name>` always works.
 
+Linux gets a `.tar.gz` because browsers save downloads without permission to run, and GNOME then refuses to open an AppImage. Files extracts the archive on a double-click and keeps that permission, so the game inside opens on a double-click too. This was tested with GNOME Files on Ubuntu 24.04 and Fedora.
+
 ## Release
 
 1. Set `version` in `rust-port/Cargo.toml`, run `cargo check` in `rust-port` to update `Cargo.lock`, and merge both to `main`.
