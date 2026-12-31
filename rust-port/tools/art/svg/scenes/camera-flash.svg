@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="90" height="90" viewBox="0 0 90 90">
+<g transform="translate(45 45)"><path d="M0 -42 L4.95 -4.95 L42 0 L4.95 4.95 L0 42 L-4.95 4.95 L-42 0 L-4.95 -4.95Z" fill="#ffffff"/><path d="M18.38 -18.38 L7 0 L18.38 18.38 L0 7 L-18.38 18.38 L-7 0 L-18.38 -18.38 L-0 -7Z" fill="#ffffff"/><radialGradient id="r4584" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="1" stop-color="#dff1ff" stop-opacity="0"/></radialGradient><circle cx="0" cy="0" r="22" fill="url(#r4584)"/></g>
+</svg>
