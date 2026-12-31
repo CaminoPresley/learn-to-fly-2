@@ -34,10 +34,22 @@ pub use shop::{BonusAction, BonusCard, ChallengeCard, Purchase, UpgradePreview};
 
 use crate::flight::rng::Rng;
 
-/// Turns an already rounded result into a whole number. NaN and infinity become 0, as the results
-/// screen does (`results.as`, "prevent NaN").
+/// Bound for money, points, feet and seconds: far beyond any real game, but far from overflowing.
+const LIMIT: f64 = 1e12;
+
+/// Turns an already rounded result into a whole number. NaN becomes 0, as on the results screen
+/// (`results.as` L36, "prevent NaN"), and so does infinity.
 fn whole(value: f64) -> i64 {
-    if value.is_finite() { value as i64 } else { 0 }
+    sane(value) as i64
+}
+
+/// A number that can be added up and saved: JSON has neither NaN nor infinity.
+fn sane(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(-LIMIT, LIMIT)
+    } else {
+        0.0
+    }
 }
 
 /// One of `0..len` at random.

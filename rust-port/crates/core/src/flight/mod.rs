@@ -46,7 +46,7 @@ pub use stats::{Ending, FlightResult, FlightStats};
 use effects::Effects;
 use glide::Tuning;
 use hud::Gauges;
-use math::{RADS, ceil_tenth, wrap_degrees};
+use math::{RADS, ceil_tenth, length, wrap_degrees};
 use placement::SLEIGH_BOTTOM;
 use scenery::FOOT;
 use serde::{Deserialize, Serialize};
@@ -114,6 +114,7 @@ enum Task {
     Propeller,
     Glide,
     Rotate,
+    VerifyChallenge,
     VerifyMedal,
     Hud,
     BonusHud,
@@ -168,7 +169,7 @@ struct Keys {
     boost: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Flight {
     config: FlightConfig,
     tuning: Tuning,
@@ -236,7 +237,9 @@ impl Flight {
         let start = profile.start();
         let player = Player {
             x: ramp.x + start.x,
-            y: ramp.y + start.y - SLEIGH_BOTTOM[config.sleigh.index.min(9)],
+            // On the surface itself: the first slide update lifts the player by the sleigh's height,
+            // after the camera has moved for the first time (L4531, L4704).
+            y: ramp.y + start.y,
             rotation: 0.0,
             visible: true,
             hitspot_frame: 1,
@@ -437,6 +440,10 @@ impl Flight {
                 Task::Propeller => self.run_propeller(),
                 Task::Glide => self.run_glide(),
                 Task::Rotate => self.run_rotate(input),
+                // `meta` checks challenges and medals after every tick; only the medal with a
+                // cutscene acts on the flight. The challenge check still takes its place in the
+                // list, because removing it shifts everything behind it.
+                Task::VerifyChallenge => {}
                 Task::VerifyMedal => self.check_planet_crusher(),
                 Task::Hud => self.run_hud(),
                 Task::BonusHud => self.run_bonus_hud(),
@@ -501,7 +508,7 @@ impl Flight {
         let grounded = self.touches_ground_line();
         let stats = &mut self.stats;
         stats.altitude = ceil_tenth(altitude);
-        stats.speed = ceil_tenth(self.glide.vx.hypot(self.glide.vy + self.glide.gravity));
+        stats.speed = ceil_tenth(length(self.glide.vx, self.glide.vy + self.glide.gravity));
         stats.old_speed_x = stats.speed_x;
         stats.old_speed_y = stats.speed_y;
         stats.speed_x = self.glide.vx;
@@ -579,10 +586,10 @@ impl Flight {
         self.end_day();
     }
 
-    /// `clearMain` and `gotoAndStop("result")`. A transition that is already running wins.
+    /// `clearMain` and `gotoAndStop("result")`. A cutscene that is already on its way wins.
     fn end_day(&mut self) {
         self.tasks.clear();
-        if self.fade.is_none() {
+        if self.fade.is_none() && self.ending.is_none() {
             self.ending = Some(Ending::Results);
         }
     }
@@ -614,6 +621,10 @@ impl Flight {
     /// `fadeTo`
     fn fade_to(&mut self, cutscene: Cutscene) {
         self.events.push(Event::StopSounds);
+        if !self.config.transitions {
+            self.ending = Some(Ending::Cutscene(cutscene));
+            return;
+        }
         self.events.push(Event::FadeTo(cutscene));
         self.fade = Some((cutscene, 0));
     }
@@ -817,7 +828,8 @@ impl Flight {
         self.supply_box
     }
 
-    /// The transition out of the flight: its target and age in ticks.
+    /// The transition out of the flight: its target and age in ticks. Stays `None` when transitions
+    /// are turned off.
     pub fn fade(&self) -> Option<(Cutscene, u32)> {
         self.fade
     }

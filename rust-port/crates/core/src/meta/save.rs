@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::bonus::{BONUS_ITEM_COUNT, BonusItem, MusicPack, RampAngle};
 use super::cash::Budget;
@@ -13,15 +13,22 @@ use super::challenges::{CHALLENGE_COUNT, CHALLENGES};
 use super::equipment::{MAX_UPGRADE_LEVEL, Slot, Upgrade};
 use super::medals::MEDAL_SLOTS;
 use super::options::{Options, Quality};
-use super::story::CUTSCENE_COUNT;
+use super::story::{CUTSCENE_COUNT, OBSTACLES};
 use super::text::TUTORIAL_COUNT;
+use super::{LIMIT, sane};
 use crate::flight::config::GameMode;
 
 pub const SAVE_SLOTS: usize = 4;
 /// The file written after every day.
 pub const AUTO_SAVE_SLOT: usize = 0;
-/// Written into every save, for later versions that need to convert old ones.
+/// Written into every save, for later versions that need to convert old ones. Raise it whenever a
+/// field is added, so that older versions refuse the file instead of dropping that field.
 pub const SAVE_VERSION: u32 = 1;
+
+const MONEY_LIMIT: i64 = LIMIT as i64;
+/// Bound for loaded counters and day numbers, which leaves room to go on counting.
+const COUNT_LIMIT: u32 = 1_000_000_000;
+const DAY_LIMIT: i32 = 1_000_000;
 
 /// Lifetime totals and records, across all games.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -129,7 +136,7 @@ impl Profile {
             self.music = MusicPack::Basic;
         }
         self.ramp_angle = self.ramp_angle.validated();
-        self.points = self.points.clamp(0, 1_000_000_000_000);
+        self.points = self.points.clamp(0, MONEY_LIMIT);
         let stats = &mut self.stats;
         for total in [
             &mut stats.distance,
@@ -142,17 +149,33 @@ impl Profile {
         ] {
             repair(total);
         }
-        stats.bonus_points = stats.bonus_points.clamp(self.points, 1_000_000_000_000);
+        for count in [
+            &mut stats.days,
+            &mut stats.sea_bounces,
+            &mut stats.obstacles_destroyed,
+        ] {
+            *count = (*count).min(COUNT_LIMIT);
+        }
+        for best in [
+            &mut stats.best_story_challenges,
+            &mut stats.best_classic_challenges,
+        ] {
+            *best = (*best).min(CHALLENGE_COUNT as u32);
+        }
+        for days in [&mut stats.best_story_days, &mut stats.best_classic_days] {
+            *days = days.map(|days| days.clamp(-DAY_LIMIT, DAY_LIMIT));
+        }
+        stats.best_pacifist_days = stats.best_pacifist_days.clamp(0, DAY_LIMIT);
+        stats.bonus_points = stats.bonus_points.clamp(self.points, MONEY_LIMIT);
+        stats.best_cash = stats.best_cash.clamp(0, MONEY_LIMIT);
         for score in &mut stats.arcade_scores {
-            *score = (*score).clamp(0, 1_000_000_000);
+            *score = (*score).clamp(0, MONEY_LIMIT);
         }
     }
 }
 
 fn repair(value: &mut f64) {
-    if !value.is_finite() || *value < 0.0 {
-        *value = 0.0;
-    }
+    *value = sane(*value).max(0.0);
 }
 
 /// What is owned and worn in one slot. Index 0 is always owned.
@@ -196,7 +219,9 @@ impl Locker {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RunId {
     Active(u8),
-    /// The ending was reached. It can be played on, but the ending won't pay again.
+    /// The ending was reached. Story can be played on, but The Wall doesn't end it again.
+    ///
+    /// Classic never looks at this, only at [`Run::goal_reached`] (L5006). See there.
     Completed,
 }
 
@@ -236,6 +261,10 @@ pub struct Run {
     /// How often each obstacle was destroyed.
     pub obstacles_destroyed: [u32; 5],
     /// `classicModeGoalBool`: the Classic or the pacifist goal was reached.
+    ///
+    /// Quirk: winning marks all files of the game as [`RunId::Completed`] (L2382), but sets this
+    /// one only in the auto-save. A Classic game saved by hand before the win can therefore be
+    /// loaded and won again and again, and pays its Bonus Points every time.
     pub goal_reached: bool,
     /// By challenge index; always [`CHALLENGE_COUNT`] long.
     pub challenges: Vec<bool>,
@@ -314,10 +343,9 @@ impl Run {
 
     /// Repairs a deserialized game.
     fn validate(&mut self) {
-        // Far beyond any real game, but far from overflowing.
-        self.day = self.day.clamp(-1_000_000, 1_000_000);
-        self.pacifist_days = self.pacifist_days.clamp(-1, 1_000_000);
-        self.cash = self.cash.clamp(-1_000_000_000_000, 1_000_000_000_000);
+        self.day = self.day.clamp(-DAY_LIMIT, DAY_LIMIT);
+        self.pacifist_days = self.pacifist_days.clamp(-1, DAY_LIMIT);
+        self.cash = self.cash.clamp(-MONEY_LIMIT, MONEY_LIMIT);
         for upgrade in Upgrade::ALL {
             let level = self.upgrade_level(upgrade).min(MAX_UPGRADE_LEVEL);
             self.set_upgrade_level(upgrade, level);
@@ -325,8 +353,14 @@ impl Run {
         for slot in Slot::ALL {
             self.locker_mut(slot).validate(slot);
         }
-        for health in &mut self.obstacle_health {
+        // Not the maximum after Global Warming: damage taken before that upgrade was bought stays
+        // as it is, even if more health is left than a new obstacle would have (L6156).
+        for (health, obstacle) in self.obstacle_health.iter_mut().zip(&OBSTACLES) {
             repair(health);
+            *health = health.min(obstacle.health);
+        }
+        for count in &mut self.obstacles_destroyed {
+            *count = (*count).min(COUNT_LIMIT);
         }
         let records = &mut self.records;
         for record in [
@@ -391,9 +425,14 @@ pub struct SavedGame {
 }
 
 /// The whole save, ready for serde. Always goes through [`SaveFile::validated`] when read.
+///
+/// Deserializing fails for a save with a [`SAVE_VERSION`] above this one, with a message meant for
+/// the player. Show it, and don't write over the file: this version can't keep what it doesn't know.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SaveFile {
+    // Stays the first field: then a newer save is recognised before anything else in it can fail.
+    #[serde(deserialize_with = "known_version")]
     pub version: u32,
     pub profile: Profile,
     pub games: [Option<SavedGame>; SAVE_SLOTS],
@@ -407,6 +446,17 @@ impl Default for SaveFile {
             games: [None, None, None, None],
         }
     }
+}
+
+fn known_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let version = u32::deserialize(deserializer)?;
+    if version > SAVE_VERSION {
+        return Err(serde::de::Error::custom(format!(
+            "This save was made by a newer version of the game (save format {version}, this one \
+             knows up to {SAVE_VERSION}). Please update the game to continue."
+        )));
+    }
+    Ok(version)
 }
 
 impl SaveFile {

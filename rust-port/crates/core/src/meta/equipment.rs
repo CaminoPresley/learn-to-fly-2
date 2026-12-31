@@ -167,6 +167,8 @@ impl Item {
 
 /// Glider index of The Brick.
 pub const BRICK: usize = 14;
+/// Index of the payload that changes the Pacifist movie.
+pub const NUCLEAR_WARHEAD: usize = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sleigh {

@@ -21,6 +21,7 @@ pub struct Jet {
     pub scale_x: f64,
     /// Length of the flame.
     pub scale_y: f64,
+    /// Only some boosts change it.
     pub alpha: f64,
     /// `jet._x`, only moved by the two balloons.
     pub x: f64,
@@ -71,7 +72,10 @@ impl Boost {
             playing: false,
             pin_gone: false,
             firing: false,
-            jets: [Jet::default(); 2],
+            jets: [Jet {
+                alpha: 1.0,
+                ..Jet::default()
+            }; 2],
         }
     }
 
@@ -124,7 +128,6 @@ impl Flight {
     fn set_jet(&mut self, index: usize, length: (f64, f64), width: (f64, f64)) {
         self.boost.jets[index].scale_y = self.flicker(length.0, length.1);
         self.boost.jets[index].scale_x = self.flicker(width.0, width.1);
-        self.boost.jets[index].alpha = 1.0;
     }
 
     /// `runBoost`: runs from the key press until the boost clips itself.
@@ -204,10 +207,12 @@ impl Flight {
 
     fn run_propulsor(&mut self, economy: f64, power: f64) {
         if self.boost.fuel >= 0.1 && self.keys.boost {
-            self.boost.frame = if self.boost.frame == 5 {
-                2
-            } else {
-                self.boost.frame + 1
+            // Pressed again while winding down it runs on from there; the last frame's own script
+            // jumps to 1 (`player_boost1.as`).
+            self.boost.frame = match self.boost.frame {
+                5 => 2,
+                22 => 1,
+                frame => frame + 1,
             };
             self.boost.playing = false;
             self.boost.fuel -= economy;
@@ -258,6 +263,7 @@ impl Flight {
         } else {
             self.set_jet(0, fast[0], fast[1]);
             self.set_jet(1, fast[2], fast[3]);
+            self.boost.jets[0].alpha = 1.0;
             self.boost.fuel -= economy;
             self.thrust(power);
         }
@@ -345,14 +351,17 @@ impl Flight {
         let used = self.boost.used();
         if self.boost.fuel >= 0.1 && self.boost.frame == 1 && self.keys.boost {
             self.boost.frame = 2;
+            self.boost.jets[0].alpha = 0.6;
+            self.boost.jets[1].alpha = 0.0;
         } else if used <= 25.0 {
             self.set_jet(0, (150.0 + used * 10.0, 100.0), (60.0, 8.0));
             self.set_jet(1, (used * 22.0, 100.0), (used * 6.0, 50.0));
-            self.boost.jets[0].alpha = (0.6 + used * 0.015).min(1.0);
+            self.boost.jets[0].alpha = 0.6 + used * 0.015;
             self.boost.jets[1].alpha = used * 0.03;
             self.boost.fuel -= 0.5;
             self.thrust(power * 0.3);
         } else if self.boost.fuel >= 0.1 {
+            // The flames keep the transparency they ended the warm-up with: 97.5 % and 75 %.
             self.set_jet(0, (500.0, 100.0), (60.0, 8.0));
             self.set_jet(1, (550.0, 100.0), (160.0, 50.0));
             self.boost.fuel -= economy;

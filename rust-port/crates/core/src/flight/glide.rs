@@ -5,7 +5,7 @@ use super::config::{ControlMode, FlightConfig, GameMode};
 use super::effects::{Thrown, snow_part};
 use super::events::{Cutscene, Event, Sound};
 use super::hud::music_layers;
-use super::math::{Point, RADS};
+use super::math::{Point, RADS, length};
 use super::placement::HITSPOT_HEIGHT;
 use super::{Flight, Input, Task};
 use serde::{Deserialize, Serialize};
@@ -235,7 +235,7 @@ impl Flight {
         let glide = &mut self.glide;
         let rotation = self.player.rotation;
         glide.direction = glide.vy.atan2(glide.vx) / RADS;
-        glide.vmag = glide.vx.hypot(glide.vy).min(MAX_SPEED);
+        glide.vmag = length(glide.vx, glide.vy).min(MAX_SPEED);
         glide.vmag *= pitch_factor(rotation, glider.catch, glider.upcatch);
         // `grav_vmag` in the script is a typo for `grav_mag`, so falling speed is not slowed here
         // nor reversed by a bounce.
@@ -311,7 +311,7 @@ impl Flight {
         let strength = self.stats.speed * self.config.payload.power * (crash / 90.0);
         self.stats.crash_strength = self.stats.crash_strength.max(strength);
         self.stats.best_crash = self.stats.best_crash.max(self.stats.crash_strength);
-        let speed = self.glide.vx.hypot(self.glide.vy) * GROUND_FRICTION;
+        let speed = length(self.glide.vx, self.glide.vy) * GROUND_FRICTION;
         if crash <= 10.0 || self.glide.vmag <= SNOW_BOOM_MIN_SPEED {
             self.glide.vmag = speed;
         } else {
@@ -512,7 +512,7 @@ impl Flight {
         self.sink();
         let glide = &mut self.glide;
         glide.direction = glide.vy.atan2(glide.vx) / RADS;
-        glide.vmag = glide.vx.hypot(glide.vy);
+        glide.vmag = length(glide.vx, glide.vy);
         glide.vmag *= pitch_factor(self.player.rotation, catch, 0.7 * catch);
         let red_zone = self.config.glider.red_zone;
         if glide.vmag >= red_zone + 0.1 {

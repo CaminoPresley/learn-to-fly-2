@@ -58,7 +58,7 @@ pub struct Cloud {
 
 impl Cloud {
     pub fn size(&self) -> (f64, f64) {
-        let (width, height) = CLOUD_SIZES[self.variant as usize - 1];
+        let (width, height) = CLOUD_SIZES[self.variant.clamp(1, 4) as usize - 1];
         (width * self.scale, height * self.scale)
     }
 }

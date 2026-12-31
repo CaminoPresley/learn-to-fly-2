@@ -31,9 +31,21 @@ impl Cutscene {
         self as usize
     }
 
-    /// Length in ticks.
+    /// The last frame of the timeline. That is also the length in ticks, except for
+    /// [`Cutscene::Pacifist`], which always leaves some frames out: see [`Self::ticks`].
     pub fn length(self) -> u32 {
         [1488, 1247, 1782, 1628, 1656][self.index()]
+    }
+
+    /// Length in ticks. `nuke` ([`Game::pacifist_has_nuke`](super::Game::pacifist_has_nuke))
+    /// matters for [`Cutscene::Pacifist`] only: 1453 with the Nuclear Warhead, 1407 without. The
+    /// frames of the two branches are in [`pacifist_frame`].
+    pub fn ticks(self, nuke: bool) -> u32 {
+        match (self, nuke) {
+            (Cutscene::Pacifist, true) => 1453,
+            (Cutscene::Pacifist, false) => 1407,
+            _ => self.length(),
+        }
     }
 
     /// A click skips the movie once more than this many ticks have passed (L487-L621).
@@ -45,6 +57,40 @@ impl Cutscene {
     pub fn sfx_boost(self) -> f64 {
         [2.0, 2.5, 4.0, 2.0, 1.7][self.index()]
     }
+}
+
+/// Frame of the Pacifist timeline that gives the medal (`!Pacifist.as`, "Layer 22").
+pub const PACIFIST_MEDAL: u32 = 1559;
+
+/// The frame of the Pacifist timeline shown at `tick`, which counts from 1 like the frames do.
+///
+/// The scripts on frames 1106 and 1280 jump (`!Pacifist.as` L27-L40). A jump takes no time: its
+/// target is shown instead of the frame it is on.
+///
+/// - With the Nuclear Warhead: 1-1105, then 1281-1628. That is 1105 + 348 = 1453 ticks.
+/// - Without: 1-1105, 1107-1279, then 1500-1628. That is 1105 + 173 + 129 = 1407 ticks.
+///
+/// The scripts don't give the numbers of two labels. "nuke" has to follow the end of the other
+/// branch, and its sound is on frame 1295, so it is taken to be 1281. "finale" lies somewhere
+/// between that sound and the medal on frame 1559; 1500 is a choice, and the 1407 depends on it.
+pub fn pacifist_frame(tick: u32, nuke: bool) -> u32 {
+    const SPLIT: u32 = 1106;
+    const NO_NUKE: u32 = 1107;
+    const NO_NUKE_END: u32 = 1280;
+    const NUKE: u32 = 1281;
+    const FINALE: u32 = 1500;
+    let Some(after_split) = tick.checked_sub(SPLIT) else {
+        return tick;
+    };
+    let frame = if nuke {
+        after_split.saturating_add(NUKE)
+    } else {
+        match after_split.checked_sub(NO_NUKE_END - NO_NUKE) {
+            Some(after_jump) => after_jump.saturating_add(FINALE),
+            None => NO_NUKE + after_split,
+        }
+    };
+    frame.min(Cutscene::Pacifist.length())
 }
 
 /// One obstacle on the way, as the map and the HUD name it.
@@ -160,7 +206,7 @@ pub fn days_reward(mode: GameMode, days: i32) -> i64 {
         (5, 850.0)
     };
     // The logarithm of 0 is minus infinity, which ends up at the maximum.
-    let days = f64::from((days - head_start).max(0));
+    let days = f64::from(days.saturating_sub(head_start).max(0));
     let points = ((-150.0 * days.ln() + base) / 10.0).ceil() * 10.0;
     whole(points.clamp(50.0, 500.0))
 }

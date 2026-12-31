@@ -6,6 +6,7 @@
 
 use super::bonus::BonusItem;
 use super::cash::{self, Budget};
+use super::sane;
 use super::save::{Profile, Records, Run};
 use crate::flight::FlightStats;
 use crate::flight::config::GameMode;
@@ -162,6 +163,8 @@ impl Results {
                 cash::destruction(stats.destruction, level),
             ],
         };
+        // Only after the pay: a speed of NaN earns nothing, while a speed of 0 costs 21 $.
+        let stats = &finite(*stats);
         let old = &run.records;
         let mut rows: Vec<ResultRow> = [
             (Figure::Distance, stats.max_distance, old.distance),
@@ -241,6 +244,22 @@ impl Results {
         let share = (0.245 * (f64::from(tick) + 0.4).ln() + 0.2).clamp(0.0, 1.0);
         (self.bonus_points as f64 * share).floor() as i64
     }
+}
+
+/// The figures as they can be shown, added up and saved.
+pub(super) fn finite(mut stats: FlightStats) -> FlightStats {
+    for value in [
+        &mut stats.distance,
+        &mut stats.duration,
+        &mut stats.destruction,
+        &mut stats.max_distance,
+        &mut stats.max_altitude,
+        &mut stats.max_depth,
+        &mut stats.max_speed,
+    ] {
+        *value = sane(*value);
+    }
+    stats
 }
 
 fn arcade_pay(budget: Budget, stats: &FlightStats) -> [i64; 5] {

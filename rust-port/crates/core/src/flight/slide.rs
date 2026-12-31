@@ -4,7 +4,7 @@
 use super::effects::Boom;
 use super::events::{Event, JumpTier, Sound};
 use super::hud::{Hud, music_layers};
-use super::math::{Point, RADS};
+use super::math::{Point, RADS, length};
 use super::{Flight, Task};
 use serde::{Deserialize, Serialize};
 
@@ -208,8 +208,7 @@ impl Flight {
         self.events.push(Event::StopSounds);
         self.slide.speed *=
             self.config.sleigh.takeoff_mult * self.slide.speed * self.slide.speed + 1.0;
-        // Challenges and medals are checked by `meta` after every tick; only the medal with a
-        // cutscene acts on the flight.
+        self.push(Task::VerifyChallenge);
         self.push(Task::VerifyMedal);
         let first = self.stage != Stage::Air;
         if first {
@@ -252,7 +251,7 @@ impl Flight {
             self.boost = Self::fresh_boost(&self.config);
             self.clip(Task::Boost);
             self.events.push(Event::Takeoff {
-                speed: self.glide.vx.hypot(self.glide.vy),
+                speed: length(self.glide.vx, self.glide.vy),
             });
         }
     }

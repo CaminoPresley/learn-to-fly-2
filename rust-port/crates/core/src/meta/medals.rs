@@ -58,6 +58,8 @@ pub struct Medal {
 pub mod event {
     pub const STORY: usize = 24;
     pub const CLASSIC: usize = 25;
+    /// Usually given by its rule on entering a shop, but the budget screen has its own check.
+    pub const ARCADE: usize = 26;
     /// Flying over The Wall.
     pub const ICBP: usize = 31;
     pub const GIVE_AN_INCH: usize = 33;
@@ -219,7 +221,7 @@ pub fn medal_box(profile: &Profile) -> Vec<MedalView> {
         .iter()
         .filter(|medal| medal.is_real())
         .map(|medal| {
-            let earned = profile.medals[medal.index];
+            let earned = profile.medals.get(medal.index) == Some(&true);
             MedalView {
                 index: medal.index,
                 name: medal.name,

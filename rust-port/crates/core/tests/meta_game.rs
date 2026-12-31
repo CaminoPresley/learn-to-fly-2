@@ -2,17 +2,17 @@
 
 use game_core::flight::config::{ControlMode, GameMode};
 use game_core::flight::{Cutscene as FlightCutscene, Ending, Event, FlightResult, FlightStats};
-use game_core::meta::bonus::{BonusItem, MusicPack, RampAngle, SPENDING_CAP};
+use game_core::meta::bonus::{BonusItem, MUSIC_COST, MusicPack, RampAngle, SPENDING_CAP};
 use game_core::meta::cash::Budget;
 use game_core::meta::catalog::CardState;
-use game_core::meta::equipment::{BRICK, Slot, Upgrade};
-use game_core::meta::medals::{MEDALS, event};
+use game_core::meta::equipment::{BRICK, NUCLEAR_WARHEAD, Slot, Upgrade};
+use game_core::meta::medals::{MEDALS, event, medal_box};
 use game_core::meta::results::{Figure, Jingle, ResultsPage};
-use game_core::meta::save::{RunId, SlotList};
+use game_core::meta::save::{RunId, SAVE_VERSION, SlotList};
 use game_core::meta::story::Cutscene;
 use game_core::meta::text::Tutorial;
 use game_core::meta::{
-    BonusAction, DayNote, Game, Music, Popup, Purchase, Refusal, SaveFile, Screen,
+    BonusAction, DayNote, Game, Music, Popup, Profile, Purchase, Refusal, SaveFile, Screen,
 };
 
 const TAKEOFF: Event = Event::Takeoff { speed: 10.0 };
@@ -203,7 +203,85 @@ fn a_crash_on_the_ramp_can_cost_money() {
     end_day(&mut game, broken);
     // Speed 0 pays 0 x 1.1 - 21.
     assert_eq!(game.run().cash, -21);
-    assert!(serde_json::to_string(&game.save_file()).is_ok());
+    assert_eq!(reloaded(&game), game.save_file());
+}
+
+/// Written to disk and read back.
+fn reloaded(game: &Game) -> SaveFile {
+    let json = serde_json::to_string(&game.save_file()).unwrap();
+    serde_json::from_str(&json).unwrap()
+}
+
+#[test]
+fn a_figure_that_is_not_a_number_pays_nothing() {
+    for (mode, pay) in [(GameMode::Story, 406 - 40), (GameMode::Classic, 491 - 54)] {
+        for broken in [f64::NAN, f64::INFINITY] {
+            let mut game = first_flight(mode);
+            let mut stats = figures();
+            stats.max_speed = broken;
+            game.finish_flight(&result(Ending::Results, stats)).unwrap();
+            let results = game.results().unwrap();
+            // Not the -21 $ of a speed of 0.
+            assert_eq!((results.rows[3].cash, results.total), (0, pay));
+            assert_eq!(results.rows[3].value_text(99), "0.0");
+        }
+    }
+}
+
+#[test]
+fn no_flight_can_break_the_save() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX, 1e14] {
+        for mode in [GameMode::Story, GameMode::Classic, GameMode::Arcade] {
+            let mut game = first_flight(mode);
+            if mode == GameMode::Arcade {
+                game.pick_budget(Budget::Large).unwrap();
+                next_flight(&mut game);
+            }
+            let stats = FlightStats {
+                altitude: value,
+                speed: value,
+                distance: value,
+                duration: value,
+                max_altitude: value,
+                max_depth: -value,
+                max_speed: value,
+                max_distance: value,
+                destruction: value,
+                crash_strength: value,
+                best_crash: value,
+                sea_bounces: u32::MAX,
+                ..FlightStats::default()
+            };
+            for _ in 0..2 {
+                game.observe_flight(&stats, &[TAKEOFF]);
+                let mut end = result(Ending::Results, stats);
+                end.obstacle_health = [value; 5];
+                game.finish_flight(&end).unwrap();
+                while game.screen() == Screen::Results {
+                    game.next_results_page().unwrap();
+                }
+                next_flight(&mut game);
+            }
+            let back = reloaded(&game);
+            assert_eq!(back, game.save_file(), "{mode:?} {value}");
+            menu(back);
+        }
+    }
+}
+
+#[test]
+fn an_unknown_obstacle_is_survived() {
+    let mut game = first_flight(GameMode::Story);
+    let hit = Event::ObstacleHit {
+        obstacle: 5,
+        damage: 1.0,
+    };
+    game.observe_flight(&figures(), &[TAKEOFF, hit]);
+    // It doesn't hold the player either: 350 ft and 10 s still count.
+    assert_eq!(
+        earned(&mut game),
+        ["Distance 1", "Distance 2", "Duration 1"]
+    );
 }
 
 #[test]
@@ -353,6 +431,19 @@ fn arcade_medal_needs_12500_points_in_total() {
 }
 
 #[test]
+fn the_budget_screen_gives_the_arcade_medal_at_15000() {
+    for (score, medals) in [(4999, &[][..]), (5000, &["Arcade Mode"][..])] {
+        let mut save = SaveFile::default();
+        save.profile.modes_unlocked = true;
+        save.profile.stats.arcade_scores = [1000, score, 9000];
+        let mut game = menu(save);
+        game.new_game(GameMode::Arcade).unwrap();
+        assert_eq!(game.screen(), Screen::ArcadeBudget);
+        assert_eq!(earned(&mut game), medals);
+    }
+}
+
+#[test]
 fn upgrades_skip_levels() {
     let mut game = shop(GameMode::Story, 160, |_| {});
     let preview = game.preview_upgrade(Upgrade::RampLength, 3).unwrap();
@@ -415,6 +506,54 @@ fn the_brick() {
     now.destroyed_count = 1;
     game.observe_flight(&now, &[TAKEOFF]);
     assert_eq!(earned(&mut game)[0], "Revenge of The Brick");
+}
+
+#[test]
+fn catalog_cards_are_where_they_belong() {
+    let layout = |game: &Game, slot: Slot| -> Vec<[usize; 4]> {
+        let index = |card: Option<game_core::meta::catalog::Card>| {
+            card.map_or(0, |card| {
+                assert_eq!(card.item.slot, slot);
+                card.item.index
+            })
+        };
+        game.catalog(slot)
+            .iter()
+            .map(|page| {
+                let [a, b] = page.left.map(index);
+                let [c, d] = page.right.map(index);
+                [a, b, c, d]
+            })
+            .collect()
+    };
+    let game = shop(GameMode::Story, 0, |_| {});
+    let short = [[1, 2, 3, 4], [5, 6, 7, 0]];
+    assert_eq!(layout(&game, Slot::Sleigh), short);
+    assert_eq!(layout(&game, Slot::Payload), short);
+    assert_eq!(
+        layout(&game, Slot::Glider),
+        [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 0, 0]]
+    );
+    assert_eq!(
+        layout(&game, Slot::Boost),
+        [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 0]]
+    );
+
+    let omega = |save: &mut SaveFile| save.profile.bonus[BonusItem::OmegaCatalog.index()] = 1;
+    let game = shop(GameMode::Story, 0, omega);
+    assert_eq!(
+        layout(&game, Slot::Sleigh),
+        [[1, 2, 3, 4], [5, 6, 7, 0], [8, 9, 0, 0]]
+    );
+    assert_eq!(layout(&game, Slot::Glider)[3], [13, 14, 15, 16]);
+    assert_eq!(
+        layout(&game, Slot::Boost)[2..],
+        [[9, 10, 11, 0], [12, 13, 14, 0]]
+    );
+    assert_eq!(layout(&game, Slot::Payload), [[1, 2, 3, 4], [5, 6, 7, 8]]);
+    // No Brick outside of Story.
+    let game = shop(GameMode::Classic, 0, omega);
+    assert_eq!(layout(&game, Slot::Glider)[3], [13, 0, 15, 16]);
 }
 
 #[test]
@@ -547,6 +686,96 @@ fn pacifists() {
     assert!(config.mode_goal_reached && config.pacifist_medal);
 }
 
+/// The shop after `payload` was flown over The Wall, the movie skipped or not even started.
+fn past_the_wall(payload: usize) -> Game {
+    let mut game = shop(GameMode::Story, 1_000_000, |save| {
+        save.profile.bonus[BonusItem::Vhs.index()] = 1;
+    });
+    if payload > 0 {
+        game.choose_item(Slot::Payload, payload).unwrap();
+    }
+    next_flight(&mut game);
+    let mut end = result(Ending::Cutscene(FlightCutscene::Pacifist), figures());
+    end.mode_goal_reached = true;
+    game.finish_flight(&end).unwrap();
+    game
+}
+
+fn to_vhs(game: &mut Game) {
+    game.open_bonus_shop().unwrap();
+    game.choose_bonus(BonusItem::Vhs).unwrap();
+}
+
+#[test]
+fn the_pacifist_movie_follows_the_last_flight() {
+    let mut game = past_the_wall(NUCLEAR_WARHEAD);
+    assert!(game.pacifist_has_nuke());
+    game.end_cutscene().unwrap();
+    while game.screen() == Screen::Results {
+        game.next_results_page().unwrap();
+    }
+    // Another payload changes nothing before it has flown.
+    game.choose_item(Slot::Payload, 1).unwrap();
+    to_vhs(&mut game);
+    game.replay(Cutscene::Pacifist).unwrap();
+    assert!(game.pacifist_has_nuke());
+    game.end_cutscene().unwrap();
+    game.back().unwrap();
+    game.back().unwrap();
+    next_flight(&mut game);
+    assert!(!game.pacifist_has_nuke());
+    end_day(&mut game, figures());
+    game.choose_item(Slot::Payload, NUCLEAR_WARHEAD).unwrap();
+    assert!(!game.pacifist_has_nuke());
+
+    // After a restart nothing has flown yet.
+    game.save_game(1, false).unwrap();
+    let mut game = menu(game.save_file());
+    game.load_game(1).unwrap();
+    assert_eq!(game.run().payload.equipped(), NUCLEAR_WARHEAD);
+    assert!(!game.pacifist_has_nuke());
+}
+
+#[test]
+fn a_replay_of_the_pacifist_movie_gives_its_medal() {
+    // The movie can be replayed as soon as it has started, so quitting it leaves the medal open.
+    // Frame 1559 is 69 before the end: tick 1384 with the nuke, 1338 without.
+    for (payload, medal_tick) in [(NUCLEAR_WARHEAD, 1384), (0, 1338)] {
+        let replaying = || {
+            let mut game = past_the_wall(payload);
+            game.quit_to_menu().unwrap();
+            game.load_game(0).unwrap();
+            assert!(!game.profile().medals[event::ICBP]);
+            to_vhs(&mut game);
+            game.replay(Cutscene::Pacifist).unwrap();
+            assert_eq!(game.pacifist_has_nuke(), payload == NUCLEAR_WARHEAD);
+            game.take_popups();
+            game
+        };
+        let mut game = replaying();
+        game.end_cutscene().unwrap();
+        assert_eq!(earned(&mut game), ["I.C.B.P."]);
+        assert_eq!(game.screen(), Screen::Vhs);
+        game.replay(Cutscene::Pacifist).unwrap();
+        game.end_cutscene().unwrap();
+        assert!(earned(&mut game).is_empty());
+
+        let mut game = replaying();
+        assert!(game.skip_cutscene(medal_tick - 1));
+        assert!(earned(&mut game).is_empty());
+        game.replay(Cutscene::Pacifist).unwrap();
+        assert!(game.skip_cutscene(medal_tick));
+        assert_eq!(earned(&mut game), ["I.C.B.P."]);
+
+        // No other movie gives it.
+        let mut game = replaying();
+        assert!(game.skip_cutscene(36));
+        game.replay(Cutscene::Intro).unwrap();
+        game.end_cutscene().unwrap();
+        assert!(earned(&mut game).is_empty());
+    }
+}
+
 #[test]
 fn winning_story() {
     let mut game = shop(GameMode::Story, 0, |save| {
@@ -591,6 +820,33 @@ fn winning_classic_pays_even_when_quitting() {
     game.quit_to_menu().unwrap();
     assert_eq!(game.profile().points, 500 + 500);
     assert_eq!(game.profile().stats.best_classic_days, Some(1));
+}
+
+#[test]
+fn a_manual_classic_save_can_be_won_again() {
+    let mut game = shop(GameMode::Classic, 0, |save| {
+        let run = &mut save.games[0].as_mut().unwrap().run;
+        // 18 challenges: 0.073 x 324 = 23.65
+        run.challenges[..18].fill(true);
+        save.profile.medals.fill(true);
+    });
+    game.save_game(1, false).unwrap();
+    for win in 1..=2 {
+        next_flight(&mut game);
+        assert!(!game.flight_config().mode_goal_reached);
+        let mut end = result(Ending::Cutscene(FlightCutscene::ClassicOutro), figures());
+        end.mode_goal_reached = true;
+        game.finish_flight(&end).unwrap();
+        game.end_cutscene().unwrap();
+        game.finish_ending().unwrap();
+        assert_eq!(game.profile().points, win * 524);
+        // The auto-save knows, the other file doesn't, though both say "completed".
+        assert!(game.save_slots(SlotList::Load)[1].completed);
+        game.load_game(0).unwrap();
+        assert!(game.flight_config().mode_goal_reached);
+        game.quit_to_menu().unwrap();
+        game.load_game(1).unwrap();
+    }
 }
 
 #[test]
@@ -680,6 +936,107 @@ fn a_broken_save_is_repaired() {
     assert_eq!(config.ramp.jump_angle, -40.0);
     next_flight(&mut game);
     end_day(&mut game, figures());
+}
+
+#[test]
+fn loaded_numbers_are_bounded() {
+    let game = shop(GameMode::Story, 0, |_| {});
+    let mut save = game.save_file();
+    let stats = &mut save.profile.stats;
+    stats.days = u32::MAX;
+    stats.sea_bounces = u32::MAX;
+    stats.obstacles_destroyed = u32::MAX;
+    stats.best_story_challenges = u32::MAX;
+    stats.best_classic_challenges = u32::MAX;
+    stats.best_pacifist_days = i32::MAX;
+    stats.best_story_days = Some(i32::MIN);
+    stats.best_cash = i64::MAX;
+    stats.bonus_points = i64::MAX;
+    stats.arcade_scores = [i64::MAX; 3];
+    stats.distance = f64::MAX;
+    save.profile.points = i64::MAX;
+    let run = &mut save.games[0].as_mut().unwrap().run;
+    run.day = i32::MAX;
+    run.pacifist_days = i32::MAX;
+    run.cash = i64::MAX;
+    run.obstacles_destroyed = [u32::MAX; 5];
+    // More than a new obstacle has, exactly that, and less.
+    run.obstacle_health = [1e30, 250.0, 749.5, f64::INFINITY, 1e30];
+
+    let mut game = menu(save.clone());
+    game.load_game(0).unwrap();
+    let health = game.flight_config().obstacles.map(|o| o.health_left);
+    assert_eq!(health, [60.0, 250.0, 749.0, 0.0, 7000.0]);
+    let before = game.save_file().profile.stats;
+    next_flight(&mut game);
+    let mut now = figures();
+    now.sea_bounces = 3;
+    now.destroyed = [true; 5];
+    now.destroyed_count = 5;
+    game.observe_flight(&now, &[TAKEOFF]);
+    end_day(&mut game, now);
+    let stats = &game.profile().stats;
+    // Not stuck at a maximum: everything goes on counting.
+    assert_eq!(stats.days, before.days + 1);
+    assert_eq!(stats.sea_bounces, before.sea_bounces + 3);
+    assert_eq!(stats.obstacles_destroyed, before.obstacles_destroyed + 5);
+    assert_eq!(stats.best_story_challenges, 35);
+    assert!(stats.arcade_total() > 0);
+    assert_eq!(game.medal_box().len(), 48);
+    assert_eq!(reloaded(&game), game.save_file());
+}
+
+#[test]
+fn a_newer_save_is_refused() {
+    let save = shop(GameMode::Story, 5, |_| {}).save_file();
+    let json = serde_json::to_string(&save).unwrap();
+    let old = format!("\"version\":{SAVE_VERSION}");
+    let new = format!("\"version\":{}", SAVE_VERSION + 1);
+    assert!(json.starts_with(&format!("{{{old}")));
+    let newer = json.replacen(&old, &new, 1);
+    let message = serde_json::from_str::<SaveFile>(&newer)
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("newer version"), "{message}");
+    // Even when the rest can't be understood any more.
+    let foreign = format!("{{{new},\"profile\":\"moved\",\"extra\":[1]}}");
+    let message = serde_json::from_str::<SaveFile>(&foreign)
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("newer version"), "{message}");
+    // In any other order it is refused as well.
+    let value: serde_json::Value = serde_json::from_str(&newer).unwrap();
+    assert!(serde_json::from_value::<SaveFile>(value).is_err());
+    assert_eq!(serde_json::from_str::<SaveFile>(&json).unwrap(), save);
+}
+
+#[test]
+fn a_medal_box_without_a_list_is_empty() {
+    let profile = Profile {
+        medals: Vec::new(),
+        ..Profile::default()
+    };
+    let medals = medal_box(&profile);
+    assert_eq!(medals.len(), 48);
+    assert!(medals.iter().all(|medal| !medal.earned));
+}
+
+#[test]
+fn every_music_pack_costs_150_once() {
+    let mut game = shop(GameMode::Story, 0, |save| {
+        save.profile.medals.fill(true);
+        save.profile.points = 7 * 150;
+        save.profile.stats.bonus_points = 7 * 150;
+    });
+    game.open_bonus_shop().unwrap();
+    for (bought, pack) in (0..).zip(MusicPack::ALL) {
+        // The first one, Basic, comes with the game.
+        game.choose_music(pack).unwrap();
+        assert_eq!(game.profile().points, (7 - bought) * MUSIC_COST);
+        assert_eq!(game.profile().music, pack);
+    }
+    game.choose_music(MusicPack::Rock).unwrap();
+    assert_eq!((MUSIC_COST, game.profile().points), (150, 0));
 }
 
 #[test]
@@ -813,6 +1170,39 @@ fn planet_crusher_medal_follows_its_cutscene() {
     game.observe_flight(&now, &[Event::PlanetCrusherMedal]);
     assert_eq!(earned(&mut game), ["Planet Crusher"]);
     assert!(game.flight_config().planet_crusher_medal);
+}
+
+#[test]
+fn a_planet_broken_by_a_collision_only_counts_the_figures_before_it() {
+    let hit = Event::ObstacleHit {
+        obstacle: 0,
+        damage: 3000.0,
+    };
+    let kill = Event::ObstacleDestroyed {
+        obstacle: 0,
+        overkill: true,
+        by_explosion: false,
+    };
+    let before = FlightStats {
+        distance: 99.0,
+        ..FlightStats::default()
+    };
+    let mut now = before;
+    now.distance = 101.0;
+    now.destroyed[0] = true;
+    now.destroyed_count = 1;
+    for (events, distance) in [
+        (vec![hit, kill], true),
+        (vec![hit, kill, Event::PlanetCrusher], false),
+    ] {
+        let mut game = first_flight(GameMode::Story);
+        game.observe_flight(&before, &[TAKEOFF]);
+        game.observe_flight(&now, &events);
+        game.observe_flight(&now, &[]);
+        // Distance 1 and Destruction 1
+        assert!(game.run().challenges[20]);
+        assert_eq!(game.run().challenges[0], distance);
+    }
 }
 
 #[test]

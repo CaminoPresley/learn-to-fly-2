@@ -2,7 +2,7 @@
 
 use super::config::*;
 use super::obstacles::speed_kept;
-use super::placement::OBSTACLES;
+use super::placement::{OBSTACLES, hitspot_on_stage};
 use super::ramp::LipArt;
 use super::*;
 use crate::meta::equipment::{BOOSTS, GLIDERS, PAYLOADS, SLEIGHS};
@@ -12,6 +12,7 @@ fn config() -> FlightConfig {
     FlightConfig {
         mode: GameMode::Story,
         control: ControlMode::Keyboard,
+        transitions: true,
         day: 1,
         sleigh: SLEIGHS[0].stats,
         glider: GLIDERS[0].stats,
@@ -92,6 +93,28 @@ fn at_sea(config: FlightConfig) -> Flight {
     flight
 }
 
+/// The boost key held down, with the keyboard's repeat.
+const HOLD: Input = Input {
+    boost: true,
+    boost_pressed: true,
+    ..Input::IDLE
+};
+
+/// Ticks until the flight is over, and in which of them `event` was sent.
+fn play_out(flight: &mut Flight, event: impl Fn(&Event) -> bool) -> (Option<u32>, u32) {
+    let mut seen = None;
+    for tick in 1..1000 {
+        flight.tick(&Input::IDLE);
+        if flight.events.iter().any(&event) {
+            seen = Some(tick);
+        }
+        if flight.ending.is_some() {
+            return (seen, tick);
+        }
+    }
+    panic!("the flight never ended");
+}
+
 #[track_caller]
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -106,13 +129,33 @@ mod ramp_and_slide {
     #[test]
     fn the_player_starts_near_the_edge_of_the_platform() {
         let flight = Flight::new(config(), 1);
-        // 260 px left of the wall: 380 - 260. Surface: 380 - 172 * sqrt(1 - (40/300)^2) = 209.536,
-        // and the plain belly slide holds the origin 5 px above it.
+        // 260 px left of the wall: 380 - 260. Surface: 380 - 172 * sqrt(1 - (40/300)^2).
         close(flight.player.x, 120.0);
-        close(flight.player.y, 204.536);
+        close(flight.player.y, 209.536);
         assert_eq!(flight.obstacles.len(), 5);
         // The snowman stands 90 ft of 60 px behind the ramp.
         close(flight.obstacles[0].x - flight.ramp_end(), 90.0 * FOOT);
+    }
+
+    #[test]
+    fn the_first_camera_move_does_not_know_the_sleigh_yet() {
+        for sleigh in [0, 8] {
+            let mut flight = Flight::new(
+                FlightConfig {
+                    sleigh: SLEIGHS[sleigh].stats,
+                    ..config()
+                },
+                1,
+            );
+            flight.tick(&Input::IDLE);
+            // 200 and 30.464 px off centre, more than 200 px in all: 0.3 * 3 of each. The 80 px
+            // limit adds 0.3 * 1.5 of the horizontal part again.
+            close(flight.camera.vx, 180.0 * 1.45);
+            close(flight.camera.vy, 27.418);
+            // Then the slide lifts the player by the height of the sleigh.
+            let surface = flight.ramp.y + flight.profile.surface(-258.5);
+            close(surface - flight.player.y, flight.sleigh_bottom());
+        }
     }
 
     #[test]
@@ -339,6 +382,19 @@ mod gliding {
         };
         flight.run_glide();
         close(flight.glide.vx, 100.0 * 0.95 * 0.9965);
+    }
+
+    #[test]
+    fn speed_is_rounded_like_the_original() {
+        let mut flight = airborne(config());
+        flight.glide = Glide {
+            vx: 29.4,
+            vy: 39.2,
+            ..Glide::default()
+        };
+        flight.run_stats();
+        // 864.36 + 1536.64 = 49^2. A hair more would be shown as 49.1.
+        assert_eq!(flight.stats.speed, 49.0);
     }
 
     #[test]
@@ -594,6 +650,98 @@ mod boosting {
         }
     }
 
+    /// High enough to burn everything before landing.
+    fn high_up(index: usize) -> Flight {
+        let mut flight = boosting(index, 30.0, 0.0);
+        let high = Point::new(flight.player.x, flight.player.y - 20_000.0);
+        bring(&mut flight, high);
+        flight
+    }
+
+    #[test]
+    fn whistle_rockets_light_one_stage_per_key_press() {
+        let mut flight = high_up(9);
+        let mut firing = |input: Input, ticks: u32| {
+            (0..ticks)
+                .filter(|_| {
+                    flight.tick(&input);
+                    flight.boost.firing
+                })
+                .count()
+        };
+        // A tank of 30 at 3 per frame lasts 10 frames, whether the key is held or not.
+        assert_eq!(firing(HOLD, 1), 1);
+        assert_eq!(firing(Input::IDLE, 30), 9);
+        // Held, each stage takes one more frame to run out before the next one lights.
+        assert_eq!(firing(HOLD, 11), 10);
+        assert_eq!(firing(HOLD, 11), 10);
+        assert_eq!(firing(HOLD, 11), 10);
+        assert_eq!(firing(HOLD, 30), 0);
+        assert_eq!((flight.boost.stage, flight.boost.frame), (5, 5));
+    }
+
+    /// The script only looks at the stage when the key is still down (L5620), so a press that is
+    /// over within the frame burns a tank without using one up.
+    #[test]
+    fn a_very_short_tap_burns_a_tank_for_free() {
+        let mut flight = high_up(9);
+        flight.tick(&Input {
+            boost_pressed: true,
+            ..Input::IDLE
+        });
+        assert!(flight.boost.firing);
+        for _ in 0..10 {
+            flight.tick(&Input::IDLE);
+        }
+        assert!(!flight.boost.firing);
+        assert_eq!((flight.boost.stage, flight.boost.fuel), (0, 30.0));
+    }
+
+    #[test]
+    fn the_propulsor_can_be_pressed_again_while_it_winds_down() {
+        let mut flight = high_up(1);
+        let mut frames = |input: Input, ticks: u32| -> Vec<u32> {
+            (0..ticks)
+                .map(|_| {
+                    flight.tick(&input);
+                    flight.boost.frame
+                })
+                .collect()
+        };
+        assert_eq!(frames(HOLD, 6), [2, 3, 4, 5, 2, 3]);
+        assert_eq!(frames(Input::IDLE, 14).last(), Some(&19));
+        // The clip moves to 20 by itself once more. Frame 23 sends it back to 1.
+        assert_eq!(frames(HOLD, 8), [21, 22, 1, 2, 3, 4, 5, 2]);
+    }
+
+    #[test]
+    fn missile_flames_keep_the_transparency_of_the_warm_up() {
+        let mut flight = high_up(8);
+        flight.tick(&HOLD);
+        let alphas = |flight: &Flight| flight.boost.jets.map(|jet| jet.alpha);
+        assert_eq!(alphas(&flight), [0.6, 0.0]);
+        // 51 frames of warm-up, the last one with 25 fuel used.
+        for _ in 0..51 {
+            flight.tick(&Input::IDLE);
+        }
+        close(alphas(&flight)[0], 0.975);
+        close(alphas(&flight)[1], 0.75);
+        flight.tick(&Input::IDLE);
+        // Full power: the long flame.
+        assert!(flight.boost.jets[0].scale_y >= 5.0);
+        close(alphas(&flight)[0], 0.975);
+        close(alphas(&flight)[1], 0.75);
+    }
+
+    #[test]
+    fn other_flames_are_opaque() {
+        for index in [2, 3, 7, 9, 10, 11, 14] {
+            let mut flight = boosting(index, 30.0, 100.0);
+            burn(&mut flight);
+            assert_eq!(flight.boost.jets[0].alpha, 1.0, "boost {index}");
+        }
+    }
+
     #[test]
     fn the_missile_warms_up_beyond_an_empty_tank() {
         let (_, frames, gained) = burn(&mut boosting(8, 23.0, 100.0));
@@ -635,6 +783,39 @@ mod obstacles_and_endings {
             payload: PAYLOADS[index].stats,
             ..config()
         }
+    }
+
+    #[test]
+    fn a_player_above_an_obstacle_does_not_touch_it() {
+        let hits = |x: f64, y: f64| {
+            let area = hitspot_on_stage(Point::new(x, y), 0.0, 1);
+            OBSTACLES[1].hits_body(Point::default(), &area)
+        };
+        // The snowpile's top edge is at -138 between x = -39 and -24. The belly line at y + 5 is
+        // on the same height, but 137 px further right.
+        assert!(!hits(135.0, -143.0));
+        assert!(hits(-30.0, -143.0));
+        assert!(!hits(-30.0, -143.5));
+    }
+
+    #[test]
+    fn the_results_come_44_frames_after_getting_stuck() {
+        let mut flight = at_obstacle(with_payload(2), 1, 60.0);
+        flight.tick(&Input::IDLE);
+        assert!(flight.touched_obstacle && !flight.stats.destroyed[1]);
+        // The timer of 45 already runs in the frame of the impact.
+        assert_eq!(play_out(&mut flight, |_| false).1, 44);
+    }
+
+    #[test]
+    fn dyna_might_explodes_29_frames_after_the_impact() {
+        let mut flight = at_obstacle(with_payload(5), 1, 50.0);
+        flight.tick(&Input::IDLE);
+        assert!(flight.touched_obstacle);
+        // The fuse of 30 burns in the frame of the impact too; the timer of 55 starts one frame
+        // after the explosion, because removing the fuse moves it out of the way.
+        let (explosion, results) = play_out(&mut flight, |event| *event == Event::Explosion);
+        assert_eq!((explosion, results), (Some(29), 84));
     }
 
     #[test]
@@ -759,6 +940,40 @@ mod obstacles_and_endings {
     }
 
     #[test]
+    fn without_transitions_a_cutscene_starts_at_once() {
+        let config = FlightConfig {
+            transitions: false,
+            ..with_payload(4)
+        };
+        let mut flight = at_obstacle(config, 4, 600.0);
+        flight.tick(&Input::IDLE);
+        let result = flight.result().unwrap();
+        assert_eq!(result.ending, Ending::Cutscene(Cutscene::StoryOutro));
+        assert!(result.stats.destroyed[4] && result.stats.destruction >= 10_000.0);
+        assert_eq!(flight.fade, None);
+        assert!(
+            !flight
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::FadeTo(_)))
+        );
+
+        let mut flight = airborne(FlightConfig {
+            mode: GameMode::Classic,
+            transitions: false,
+            ..super::config()
+        });
+        flight.stats.distance = 6000.0;
+        flight.check_mode_goal();
+        // Even if the day ends in the same frame.
+        flight.end_day();
+        assert_eq!(
+            flight.ending,
+            Some(Ending::Cutscene(Cutscene::ClassicOutro))
+        );
+    }
+
+    #[test]
     fn classic_ends_at_six_thousand_feet() {
         let mut flight = airborne(FlightConfig {
             mode: GameMode::Classic,
@@ -825,6 +1040,35 @@ mod obstacles_and_endings {
             flight.tick(&Input::IDLE);
         }
         assert_eq!(flight.ending, Some(Ending::Results));
+    }
+
+    #[test]
+    fn the_planet_crusher_takes_as_long_with_a_bonus_hud() {
+        for hud in 0..=3 {
+            let mut config = FlightConfig {
+                planet_crusher_medal: false,
+                ..with_payload(8)
+            };
+            config.bonus.hud = hud;
+            let mut flight = grounded(config);
+            // Straight down at 200 with a payload of 15: a strength of 3000.
+            flight.player.y -= 100.0;
+            flight.player.rotation = 85.0;
+            flight.glide.vx = 0.0;
+            flight.glide.vy = 200.0;
+            flight.stats.speed = 200.0;
+            flight.stats.direction = 90.0;
+            flight.tick(&Input::IDLE);
+            assert!(flight.events.contains(&Event::PlanetCrusher));
+            assert!(flight.tasks.contains(&Task::SnowPiling));
+            assert_eq!(flight.tasks.contains(&Task::BonusHud), hud > 0);
+            close(flight.stats.best_crash, 3000.0);
+            // 275 frames of cutscene and the timer of 45. Four functions leave the list in front of
+            // the medal check, which hides the new timer from the frame of the crash.
+            let medal = |event: &Event| *event == Event::PlanetCrusherMedal;
+            let results = play_out(&mut flight, medal);
+            assert_eq!(results, (Some(210), 320), "bonus HUD {hud}");
+        }
     }
 
     #[test]
@@ -914,6 +1158,11 @@ mod displays {
             ..config()
         };
         assert_eq!(Hud::show(&boosted).layout, 8);
+    }
+
+    #[test]
+    fn a_default_cloud_has_a_size() {
+        assert_eq!(scenery::Cloud::default().size(), (0.0, 0.0));
     }
 
     #[test]

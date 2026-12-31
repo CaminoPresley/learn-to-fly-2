@@ -443,6 +443,7 @@ impl Flight {
         self.clip(Task::Glide);
         self.clip(Task::Collide);
         self.clip(Task::Rotate);
+        self.clip(Task::VerifyChallenge);
     }
 
     /// `setTimerOut` with the default action "end".

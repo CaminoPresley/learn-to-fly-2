@@ -6,7 +6,7 @@ use std::fmt;
 use super::bonus::GREETINGS;
 use super::cash::Budget;
 use super::day::Today;
-use super::equipment::{BOOSTS, SLEIGHS};
+use super::equipment::{BOOSTS, NUCLEAR_WARHEAD, SLEIGHS};
 use super::medals::{self, MEDALS, MedalRule, MedalView};
 use super::options::Options;
 use super::pick;
@@ -15,7 +15,7 @@ use super::save::{
     AUTO_SAVE_SLOT, Profile, Run, RunId, SAVE_SLOTS, SAVE_VERSION, SaveFile, SavedGame, SlotList,
     SlotView, Timestamp,
 };
-use super::story::{Cutscene, Ending, OBSTACLES, ObstacleInfo};
+use super::story::{Cutscene, Ending, OBSTACLES, ObstacleInfo, PACIFIST_MEDAL, pacifist_frame};
 use super::text::{MAP_HINTS, SHOP_NOTES, Tutorial, day_quote};
 use crate::flight::config::GameMode;
 use crate::flight::rng::Rng;
@@ -162,13 +162,16 @@ pub struct Game {
     greeting: usize,
     map: Option<MapBoard>,
     pub(super) today: Today,
+    /// `playerPayload`: what the last flight of this session carried (L4509).
+    flown_payload: usize,
     pub(super) results: Option<Results>,
     pub(super) ending: Option<Ending>,
 }
 
 impl Game {
     /// Starts at the loading screen. `save` is what [`Self::save_file`] returned last time, or the
-    /// default for a new player; it is checked and repaired here.
+    /// default for a new player; it is checked and repaired here. If reading it failed, tell the
+    /// player why and leave the file alone; it may come from a newer version ([`SaveFile`]).
     pub fn new(save: SaveFile, seed: u64) -> Self {
         let save = save.validated();
         Self {
@@ -186,6 +189,7 @@ impl Game {
             greeting: 0,
             map: None,
             today: Today::default(),
+            flown_payload: 0,
             results: None,
             ending: None,
         }
@@ -378,7 +382,8 @@ impl Game {
         self.save_requested = true;
     }
 
-    /// `completeAndSave` (L2382): this game can't be completed again from any file.
+    /// `completeAndSave` (L2382): marks this game as completed in every file. That doesn't stop a
+    /// Classic game from being won again, see [`Run::goal_reached`].
     pub(super) fn complete_and_save(&mut self) {
         for saved in self.games.iter_mut().flatten() {
             if saved.run.id == self.run.id {
@@ -428,22 +433,33 @@ impl Game {
         Ok(())
     }
 
-    /// A click during a cutscene, `elapsed` ticks after its start. False if it is too early.
+    /// A click during a cutscene, `elapsed` ticks after its start: ticks, not frames, which differ
+    /// for the Pacifist movie. False if it is too early.
     pub fn skip_cutscene(&mut self, elapsed: u32) -> bool {
         match self.screen {
             Screen::Cutscene { scene, .. } if elapsed > scene.skippable_after() => {
-                self.end_cutscene().is_ok()
+                let frame = pacifist_frame(elapsed, self.pacifist_has_nuke());
+                self.leave_cutscene(frame >= PACIFIST_MEDAL).is_ok()
             }
             _ => false,
         }
     }
 
-    /// The cutscene is over.
+    /// The cutscene has played to its end.
     pub fn end_cutscene(&mut self) -> Result<(), Refusal> {
+        self.leave_cutscene(true)
+    }
+
+    /// `medal_seen`: the Pacifist movie got as far as the frame that gives its medal. That works
+    /// in a replay too; the first time, skipping gives the medal as well (L611).
+    fn leave_cutscene(&mut self, medal_seen: bool) -> Result<(), Refusal> {
         let Screen::Cutscene { scene, replay } = self.screen else {
             return Err(Refusal::WrongScreen);
         };
         if replay {
+            if scene == Cutscene::Pacifist && medal_seen {
+                self.award_medal(medals::event::ICBP);
+            }
             self.goto(Screen::Vhs);
             return Ok(());
         }
@@ -460,9 +476,13 @@ impl Game {
     }
 
     /// The Pacifist movie has a different second half with the Nuclear Warhead on board
-    /// (`Library/!Cutscenes/!Pacifist.as`, frame 1106).
+    /// (`Library/!Cutscenes/!Pacifist.as`, frame 1106), and with it another length:
+    /// [`Cutscene::ticks`].
+    ///
+    /// Asks for the last flight since the game was started, also in a replay. What is equipped now
+    /// doesn't matter; without a flight so far there is no nuke.
     pub fn pacifist_has_nuke(&self) -> bool {
-        self.run.payload.equipped() == 7
+        self.flown_payload == NUCLEAR_WARHEAD
     }
 
     // ----- Moving between screens -----
@@ -610,6 +630,7 @@ impl Game {
             Screen::Map => self.map = Some(self.pin_map()),
             Screen::Flight => {
                 self.today = Today::default();
+                self.flown_payload = self.run.payload.equipped();
                 if let Some(tutorial) = self.flight_tutorial() {
                     self.show_tutorial(tutorial);
                 }
@@ -620,12 +641,14 @@ impl Game {
             }
             Screen::Cutscene { scene, .. } => self.profile.cutscenes_seen[scene.index()] = true,
             Screen::Ending => self.begin_ending(),
-            Screen::Loading
-            | Screen::MainMenu
-            | Screen::ArcadeBudget
-            | Screen::Results
-            | Screen::Vhs
-            | Screen::Medals => {}
+            // Asks for more than the shop, which wants 12500 (`shop_arcade_budget_note.as` L18).
+            Screen::ArcadeBudget => {
+                if self.profile.stats.arcade_total() >= 15_000 {
+                    self.award_medal(medals::event::ARCADE);
+                }
+            }
+            Screen::Loading | Screen::MainMenu | Screen::Results | Screen::Vhs | Screen::Medals => {
+            }
         }
     }
 

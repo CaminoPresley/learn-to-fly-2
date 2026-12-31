@@ -18,8 +18,14 @@ impl Point {
     }
 
     pub fn distance(self, other: Point) -> f64 {
-        (self.x - other.x).hypot(self.y - other.y)
+        length(self.x - other.x, self.y - other.y)
     }
+}
+
+/// `Math.sqrt(x * x + y * y)`. Not `f64::hypot`: that rounds differently, and a speed of exactly 49
+/// would be reported as 49.1.
+pub fn length(x: f64, y: f64) -> f64 {
+    (x * x + y * y).sqrt()
 }
 
 /// What reading `_rotation` back gives: Flash keeps it within half a turn.

@@ -5,7 +5,8 @@ use super::challenges::CHALLENGES;
 use super::equipment::{BOOSTS, BRICK, GLIDERS, PAYLOADS, SLEIGHS, Upgrade};
 use super::game::{Game, Refusal, Screen};
 use super::medals::{MEDALS, MedalRule, PLANET_CRUSHER, event};
-use super::results::{ChallengeReward, Results, ResultsPage};
+use super::results::{ChallengeReward, Results, ResultsPage, finite};
+use super::sane;
 use super::save::{AUTO_SAVE_SLOT, RunId};
 use super::story::{Cutscene, Ending as GameEnding};
 use crate::flight::config::{BonusLevels, FlightConfig, GameMode, ObstacleState, RampConfig};
@@ -26,6 +27,8 @@ pub(super) struct Today {
     /// Counters already added to the totals.
     sea_bounces: u32,
     destroyed: [bool; 5],
+    /// The figures of the tick before.
+    before: FlightStats,
     /// The flight's figures, kept while the Pacifist movie plays.
     stats: FlightStats,
 }
@@ -47,6 +50,7 @@ impl Game {
         FlightConfig {
             mode: run.mode,
             control: profile.options.control,
+            transitions: profile.options.transitions,
             day: run.day,
             sleigh: SLEIGHS[run.sleigh.equipped()].stats,
             glider: GLIDERS[run.glider.equipped()].stats,
@@ -90,15 +94,33 @@ impl Game {
         if self.screen() != Screen::Flight {
             return;
         }
+        // What `verifyChallenge` gets to see when it runs.
+        let mut checked = *stats;
+        let mut killed_by_hit = false;
+        let mut crushed = false;
         for event in events {
             match event {
                 Event::Takeoff { .. } => self.today.airborne = true,
                 // The end of the day adds one, so the streak restarts at 0.
                 Event::ObstacleHit { obstacle, .. } => {
                     self.run.pacifist_days = -1;
-                    self.today.stuck |= !stats.destroyed[*obstacle];
+                    self.today.stuck |= stats.destroyed.get(*obstacle) == Some(&false);
                 }
-                Event::PlanetCrusher => self.today.stuck = true,
+                Event::ObstacleDestroyed { by_explosion, .. } => killed_by_hit = !by_explosion,
+                Event::PlanetCrusher => {
+                    crushed = true;
+                    if killed_by_hit {
+                        // The planet broke inside the collision (L6655), before `runStatsReturn`
+                        // had its turn, and there is no later check.
+                        checked = FlightStats {
+                            altitude: self.today.before.altitude,
+                            distance: self.today.before.distance,
+                            speed: self.today.before.speed,
+                            duration: self.today.before.duration,
+                            ..*stats
+                        };
+                    }
+                }
                 Event::SecretRise => self.award_medal(event::RISE),
                 Event::SecretRob => self.award_medal(event::ROB),
                 Event::PlanetCrusherMedal => self.award_medal(PLANET_CRUSHER),
@@ -107,10 +129,10 @@ impl Game {
         }
 
         let totals = &mut self.profile.stats;
-        totals.sea_bounces += stats.sea_bounces.saturating_sub(self.today.sea_bounces);
+        let bounces = stats.sea_bounces.saturating_sub(self.today.sea_bounces);
+        totals.sea_bounces = totals.sea_bounces.saturating_add(bounces);
         self.today.sea_bounces = stats.sea_bounces;
-        // `f64::max` ignores NaN.
-        totals.best_crash = totals.best_crash.max(stats.best_crash);
+        totals.best_crash = totals.best_crash.max(sane(stats.best_crash));
 
         let mut destroyed_any = false;
         for obstacle in 0..5 {
@@ -123,8 +145,11 @@ impl Game {
 
         // Destroying something runs both checks at once, even if the player got stuck by it.
         if destroyed_any || (self.today.airborne && !self.today.stuck) {
-            self.check_challenges(stats);
+            self.check_challenges(&checked);
         }
+        // The medal that breaks the planet is checked after the challenges (L4773).
+        self.today.stuck |= crushed;
+        self.today.before = *stats;
         if destroyed_any || self.today.airborne {
             self.check_flight_medals(stats);
         }
@@ -134,8 +159,12 @@ impl Game {
         if self.run.glider.equipped() == BRICK {
             self.award_medal(event::BRICK_REVENGE);
         }
-        self.run.obstacles_destroyed[obstacle] += 1;
-        self.profile.stats.obstacles_destroyed += 1;
+        for count in [
+            &mut self.run.obstacles_destroyed[obstacle],
+            &mut self.profile.stats.obstacles_destroyed,
+        ] {
+            *count = count.saturating_add(1);
+        }
         // The kill itself comes first in the list, then the combo and the rest.
         self.complete_challenge(20 + obstacle);
     }
@@ -184,15 +213,12 @@ impl Game {
     /// day number stays.
     pub fn finish_flight(&mut self, result: &FlightResult) -> Result<(), Refusal> {
         self.expect(Screen::Flight)?;
-        self.today.stats = finite(result.stats);
+        self.today.stats = result.stats;
         if result.touched_obstacle {
             self.run.pacifist_days = -1;
         }
         if self.run.mode == GameMode::Story {
-            self.run.obstacle_health = result.obstacle_health.map(|health| {
-                // JSON has no NaN.
-                if health.is_finite() { health } else { 0.0 }
-            });
+            self.run.obstacle_health = result.obstacle_health.map(sane);
         }
         self.run.goal_reached = result.mode_goal_reached;
         match result.ending {
@@ -206,7 +232,7 @@ impl Game {
 
     /// The "result" frame (L293-L331) and the figures.
     pub(super) fn show_results(&mut self) {
-        let flown = self.today.stats;
+        let flown = finite(self.today.stats);
         let stats = &mut self.profile.stats;
         if flown.distance >= 0.0 {
             stats.distance += flown.distance;
@@ -217,7 +243,7 @@ impl Game {
         stats.dive -= flown.max_depth;
         stats.best_altitude = stats.best_altitude.max(flown.max_altitude);
         stats.best_speed = stats.best_speed.max(flown.max_speed);
-        stats.days += 1;
+        stats.days = stats.days.saturating_add(1);
 
         let run = &mut self.run;
         let flown_day = run.day;
@@ -234,7 +260,7 @@ impl Game {
         let results = Results::new(
             &self.run,
             &self.profile,
-            &flown,
+            &self.today.stats,
             self.today.challenges.clone(),
             flown_day,
         );
@@ -323,22 +349,4 @@ impl Game {
         self.goto(Screen::MainMenu);
         Ok(())
     }
-}
-
-/// Replaces NaN and infinities, which the original paid as 0 $ and which JSON can't hold.
-fn finite(mut stats: FlightStats) -> FlightStats {
-    for value in [
-        &mut stats.distance,
-        &mut stats.duration,
-        &mut stats.destruction,
-        &mut stats.max_distance,
-        &mut stats.max_altitude,
-        &mut stats.max_depth,
-        &mut stats.max_speed,
-    ] {
-        if !value.is_finite() {
-            *value = 0.0;
-        }
-    }
-    stats
 }

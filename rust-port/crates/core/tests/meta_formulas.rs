@@ -5,7 +5,9 @@ use game_core::meta::bonus::RampAngle;
 use game_core::meta::cash::{self, Budget};
 use game_core::meta::equipment::{Gauge, Slot};
 use game_core::meta::options::{Control, KeyBindings, KeyCode, Options};
-use game_core::meta::story::{Cutscene, challenges_reward, days_reward};
+use game_core::meta::story::{
+    Cutscene, PACIFIST_MEDAL, challenges_reward, days_reward, pacifist_frame,
+};
 use game_core::meta::{SaveFile, Timestamp};
 
 #[test]
@@ -28,6 +30,7 @@ fn distance_cash() {
     assert_eq!(cash::distance(350.0, Story, 0), 224);
     assert_eq!(cash::distance(350.0, Classic, 0), 275);
     assert_eq!(cash::distance(f64::NAN, Story, 0), 0);
+    assert_eq!(cash::distance(f64::INFINITY, Story, 0), 0);
 }
 
 #[test]
@@ -74,6 +77,7 @@ fn ending_rewards() {
     // Quicker than the formula can handle: the maximum. Very slow: the minimum.
     assert_eq!(days_reward(Story, 5), 500);
     assert_eq!(days_reward(Story, -2), 500);
+    assert_eq!(days_reward(Story, i32::MIN), 500);
     assert_eq!(days_reward(Classic, 1), 500);
     assert_eq!(days_reward(Classic, 500), 50);
     // 0.0405 x 20^2 = 16.2; 0.073 x 10^2 = 7.3; both full sets reach 50
@@ -161,6 +165,25 @@ fn cutscene_timing() {
         assert!(scene.skippable_after() < scene.length());
     }
     assert_eq!(Cutscene::ClassicOutro.skippable_after(), 65);
+    assert_eq!(Cutscene::Intro.ticks(true), 1488);
+}
+
+#[test]
+fn the_pacifist_movie_has_two_lengths() {
+    let frames = |nuke| -> Vec<u32> {
+        (1..=Cutscene::Pacifist.ticks(nuke))
+            .map(|tick| pacifist_frame(tick, nuke))
+            .collect()
+    };
+    let with: Vec<u32> = (1..=1105).chain(1281..=1628).collect();
+    assert_eq!(frames(true), with);
+    let without: Vec<u32> = (1..=1105).chain(1107..=1279).chain(1500..=1628).collect();
+    assert_eq!(frames(false), without);
+    // The end comes once and stays.
+    for nuke in [false, true] {
+        assert_eq!(pacifist_frame(u32::MAX, nuke), 1628);
+        assert!(frames(nuke).contains(&PACIFIST_MEDAL));
+    }
 }
 
 #[test]

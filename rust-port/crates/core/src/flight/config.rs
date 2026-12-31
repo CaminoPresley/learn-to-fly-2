@@ -171,6 +171,8 @@ pub struct ObstacleState {
 pub struct FlightConfig {
     pub mode: GameMode,
     pub control: ControlMode,
+    /// `enableTransitions`: without it a cutscene starts at once instead of after the fade.
+    pub transitions: bool,
     /// `test_day`. The "rise" secret needs day 6 or later.
     pub day: i32,
     pub sleigh: SleighStats,

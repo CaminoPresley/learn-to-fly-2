@@ -1,10 +1,10 @@
 //! The whole loop with real flights: shop, launch, results, and the endings.
 
-use game_core::flight::config::GameMode;
+use game_core::flight::config::{GameMode, RampConfig};
 use game_core::flight::{Event, Flight, Input};
 use game_core::meta::bonus::BonusItem;
 use game_core::meta::cash::Budget;
-use game_core::meta::equipment::{Slot, Upgrade};
+use game_core::meta::equipment::{GLIDERS, PAYLOADS, SLEIGHS, Slot, Upgrade};
 use game_core::meta::story::Cutscene;
 use game_core::meta::{Game, SaveFile, Screen};
 
@@ -147,6 +147,42 @@ fn the_wall_can_be_flown_over() {
     assert_eq!(game.run().pacifist_days, 2);
 }
 
+/// The impact also carries the player past 100 ft: the challenge is checked before the medal.
+#[test]
+fn breaking_the_planet_does_not_cost_a_challenge() {
+    let mut game = menu(SaveFile::default());
+    game.new_game(GameMode::Story).unwrap();
+    game.end_cutscene().unwrap();
+    let mut config = game.flight_config();
+    config.sleigh = SLEIGHS[9].stats;
+    config.glider = GLIDERS[15].stats;
+    config.payload = PAYLOADS[8].stats;
+    config.ramp = RampConfig {
+        length_level: 8,
+        length: Upgrade::RampLength.value(8),
+        height_level: 8,
+        height: Upgrade::RampHeight.value(8),
+        jump_angle: 38.0,
+        ..config.ramp
+    };
+    let mut flight = Flight::new(config, 7);
+    let mut before = 0.0;
+    while !flight.events().contains(&Event::PlanetCrusher) {
+        before = flight.stats().distance;
+        let error = 85.0 - flight.player().rotation;
+        flight.tick(&Input {
+            left: error < -2.0,
+            right: error > 2.0,
+            key_pressed: flight.slide_meter().value >= 94,
+            ..Input::IDLE
+        });
+        game.observe_flight(flight.stats(), flight.events());
+        assert!(flight.result().is_none());
+    }
+    assert!(before < 100.0 && flight.stats().distance >= 100.0);
+    assert!(game.run().challenges[0]);
+}
+
 #[test]
 fn an_arcade_run_scores() {
     let mut save = SaveFile::default();
@@ -184,4 +220,38 @@ fn nothing_is_earned_on_the_ramp() {
         }
         assert_eq!(game.profile().medals, medals);
     }
+}
+
+#[test]
+fn a_worked_payout() {
+    let mut game = menu(SaveFile::default());
+    game.new_game(GameMode::Story).unwrap();
+    game.end_cutscene().unwrap();
+    fly(&mut game, -10.0);
+    to_shop(&mut game);
+    let mut save = game.save_file();
+    save.games[0].as_mut().unwrap().run.cash = 1000;
+    let mut game = menu(save);
+    game.load_game(0).unwrap();
+    for (slot, index) in [(Slot::Sleigh, 2), (Slot::Glider, 2), (Slot::Boost, 1)] {
+        game.choose_item(slot, index).unwrap();
+    }
+    assert_eq!(game.run().cash, 1000 - 125 - 200 - 100);
+    game.ready().unwrap();
+    game.launch().unwrap();
+    fly(&mut game, -10.0);
+
+    let rows = game.results().unwrap().rows.clone();
+    let texts: Vec<_> = rows.iter().map(|row| row.value_text(99)).collect();
+    assert_eq!(texts, ["104.7", "9.7", "8.4", "35.2", "0.0"]);
+    // Distance: 104.7 x 0.58 x 1.1 = 66.80
+    // Altitude: (0.5 x 9.7 + 0.0021 x 9.7^2) x 1.1 = 5.0476 x 1.1 = 5.55
+    // Duration: (0.95 x 8.4 + 0.02 x 8.4^2) x 1.1 = 9.3912 x 1.1 = 10.33
+    // Speed: (35.2 + 0.002 x 35.2^2) x 1.1 - 21 = 41.45 - 21 = 20.45
+    let pay: Vec<_> = rows.iter().map(|row| row.cash).collect();
+    assert_eq!(pay, [67, 6, 11, 21, 0]);
+    // Two challenges paid 30 $ each on the way: 100 ft and 35 mph.
+    assert_eq!(game.run().cash, 575 + 60);
+    to_shop(&mut game);
+    assert_eq!(game.run().cash, 575 + 60 + 105);
 }

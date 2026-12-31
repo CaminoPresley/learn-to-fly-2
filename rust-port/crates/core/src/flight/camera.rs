@@ -4,7 +4,7 @@
 //! module tree are therefore stage positions, exactly as in the original, and every drawn thing
 //! gets shifted by [`Camera::run`] once per tick.
 
-use super::math::Point;
+use super::math::{Point, length};
 use serde::{Deserialize, Serialize};
 
 const CENTER: Point = Point::new(320.0, 240.0);
@@ -40,7 +40,7 @@ impl Camera {
         }
         let dx = CENTER.x - player.x;
         let dy = CENTER.y - player.y;
-        let ratio = 1.0 + (dx.hypot(dy) / 100.0).min(2.0);
+        let ratio = 1.0 + (length(dx, dy) / 100.0).min(2.0);
         self.vx *= FRICTION;
         self.vy *= FRICTION;
         // Stop at once instead of drifting away from the player.

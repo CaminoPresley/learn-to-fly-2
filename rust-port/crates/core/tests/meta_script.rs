@@ -5,6 +5,7 @@ use std::path::Path;
 
 use game_core::flight::config::GameMode;
 use game_core::meta::bonus::{BonusItem, MUSIC_COST, MusicPack, SPENDING_CAP};
+use game_core::meta::catalog::{Spread, spreads};
 use game_core::meta::challenges::{CHALLENGES, ChallengeRule};
 use game_core::meta::equipment::{
     BOOSTS, GLIDERS, MAX_UPGRADE_LEVEL, PAYLOADS, SLEIGHS, Slot, Upgrade,
@@ -13,7 +14,13 @@ use game_core::meta::medals::MEDALS;
 use game_core::meta::options::KeyCode;
 
 fn script() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/Main timeline.as");
+    script_file("Main timeline.as")
+}
+
+fn script_file(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../scripts")
+        .join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
@@ -61,6 +68,7 @@ fn numbers(script: &str, name: &str) -> Vec<f64> {
 fn assert_table<T>(script: &str, name: &str, items: &[T], stat: fn(&T) -> f64) {
     let ours: Vec<f64> = items.iter().map(stat).collect();
     let mut theirs = numbers(script, name);
+    assert!(theirs.len() >= ours.len(), "{name}");
     // Some tables have spare entries that no item uses.
     theirs.truncate(ours.len());
     assert_eq!(ours, theirs, "{name}");
@@ -176,8 +184,19 @@ fn challenges() {
     let goals = pushed(story, "challengeGoals");
     let names = pushed(story, "challengeName");
     let difficulty = pushed(story, "challengeDiff");
+    let classic_goals = pushed(classic, "challengeGoals");
+    let classic_names = pushed(classic, "challengeName");
     let classic_difficulty = pushed(classic, "challengeDiff");
-    assert!(CHALLENGES.len() <= goals.len());
+    for list in [
+        &goals,
+        &names,
+        &difficulty,
+        &classic_goals,
+        &classic_names,
+        &classic_difficulty,
+    ] {
+        assert_eq!(list.len(), CHALLENGES.len());
+    }
     for challenge in &CHALLENGES {
         let i = challenge.index;
         assert_eq!(challenge.name, names[i]);
@@ -198,7 +217,11 @@ fn challenges() {
             ChallengeRule::Destroy(_) | ChallengeRule::Combo
         );
         assert_eq!(challenge.available_in(GameMode::Classic), !obstacles);
-        if !obstacles {
+        assert_eq!(challenge.name, classic_names[i]);
+        if obstacles {
+            assert_eq!(classic_goals[i], "99999", "{}", names[i]);
+        } else {
+            assert_eq!(challenge.goal, classic_goals[i].parse::<f64>().unwrap());
             assert_eq!(challenge.difficulty.to_string(), classic_difficulty[i]);
         }
     }
@@ -242,6 +265,7 @@ fn bonus_shop() {
     let script = script();
     // Four entries per item: three levels and a 0.
     let costs = numbers(&script, "bonusItemCost");
+    assert_eq!(costs.len(), 4 * BonusItem::ALL.len());
     for (item, theirs) in BonusItem::ALL.into_iter().zip(costs.chunks(4)) {
         for (level, &cost) in theirs.iter().enumerate() {
             let ours = item.next_cost(level as u8).unwrap_or(0);
@@ -249,13 +273,67 @@ fn bonus_shop() {
         }
     }
     let packs = strings(&script, "musicFlight");
+    assert_eq!(packs.len(), MusicPack::ALL.len());
     for (pack, name) in MusicPack::ALL.into_iter().zip(&packs) {
         let tracks = pack.flight_tracks().map(str::to_owned);
         assert_eq!(tracks, [1, 2, 3].map(|layer| format!("{name}{layer}")));
     }
-    assert_eq!(MUSIC_COST as f64, numbers(&script, "musicCost")[0]);
+    // The same four entries, but packs have a single level.
+    let music_costs = numbers(&script, "musicCost");
+    assert_eq!(music_costs.len(), 4 * MusicPack::ALL.len());
+    for (pack, theirs) in MusicPack::ALL.into_iter().zip(music_costs.chunks(4)) {
+        assert_eq!(theirs, [MUSIC_COST as f64, 0.0, 0.0, 0.0], "{pack:?}");
+    }
     let cap = between(&script, "bonusPointSpendingCap:Number = ", ";");
     assert_eq!(SPENDING_CAP.to_string(), cap);
+}
+
+/// The two cards of every page in `shop_mag_page_*.as`, by page label such as "glider4".
+fn pages(file: &str) -> HashMap<String, [Option<usize>; 2]> {
+    let script = script_file(&format!("Library/!Shop/!mc/{file}.as"));
+    script
+        .split("// ---- layer ")
+        .filter_map(|section| section.strip_prefix("\"Page Label\", frame "))
+        .map(|section| {
+            let label = between(section, "(\"", "\")").to_owned();
+            // Blank cards have their line commented out.
+            let card = |icon: &str| {
+                let lines = section.lines().map(str::trim);
+                let mut levels = lines.filter_map(|line| line.strip_prefix(icon));
+                levels
+                    .next()
+                    .map(|level| level.trim_end_matches(';').parse().unwrap())
+            };
+            (label, [card("icon1.lvl = "), card("icon2.lvl = ")])
+        })
+        .collect()
+}
+
+#[test]
+fn catalog_pages() {
+    for (omega, suffix, count) in [(false, "", 11), (true, "_OMEGA", 13)] {
+        let left = pages(&format!("shop_mag_page_left{suffix}"));
+        let right = pages(&format!("shop_mag_page_right{suffix}"));
+        assert_eq!((left.len(), right.len()), (count, count));
+        let mut seen = 0;
+        for (slot, name) in [
+            (Slot::Sleigh, "sleigh"),
+            (Slot::Glider, "glider"),
+            (Slot::Boost, "boost"),
+            (Slot::Payload, "payload"),
+        ] {
+            for (number, spread) in (1..).zip(spreads(slot, omega)) {
+                let label = format!("{name}{number}");
+                let theirs = Spread {
+                    left: left[&label],
+                    right: right[&label],
+                };
+                assert_eq!(*spread, theirs, "{label}{suffix}");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, count);
+    }
 }
 
 #[test]

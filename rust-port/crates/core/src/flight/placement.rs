@@ -284,5 +284,10 @@ fn contains(polygon: &[Point], p: Point) -> bool {
 
 fn segments_cross(p: Point, q: Point, r: Point, s: Point) -> bool {
     let side = |a: Point, b: Point, c: Point| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    side(p, q, r) * side(p, q, s) <= 0.0 && side(r, s, p) * side(r, s, q) <= 0.0
+    // For segments on one line every side is 0; only their extent tells whether they meet.
+    let overlap = |a: f64, b: f64, c: f64, d: f64| a.min(b) <= c.max(d) && c.min(d) <= a.max(b);
+    overlap(p.x, q.x, r.x, s.x)
+        && overlap(p.y, q.y, r.y, s.y)
+        && side(p, q, r) * side(p, q, s) <= 0.0
+        && side(r, s, p) * side(r, s, q) <= 0.0
 }

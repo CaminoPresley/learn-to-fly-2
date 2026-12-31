@@ -21,6 +21,7 @@ pub fn config(loadout: Loadout) -> FlightConfig {
     FlightConfig {
         mode: GameMode::Story,
         control: ControlMode::Keyboard,
+        transitions: true,
         day: 1,
         sleigh: SLEIGHS[loadout.sleigh].stats,
         glider: GLIDERS[loadout.glider].stats,

@@ -96,7 +96,8 @@ pub enum Event {
     /// Frame 211 of that cutscene: the medal is awarded here.
     PlanetCrusherMedal,
     /// `fadeTo(...)`: the transition covers the screen after 17 frames, when the flight ends with
-    /// [`super::Ending::Cutscene`].
+    /// [`super::Ending::Cutscene`]. Not sent when transitions are turned off: the flight then ends
+    /// that way in the same tick.
     FadeTo(Cutscene),
     /// `printScreen` and `gotoAndStop("result")`: the day is over.
     DayOver,
