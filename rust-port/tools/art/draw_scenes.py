@@ -289,7 +289,7 @@ def world():
             continue
         spots.append((x, y))
         p += at(x, y, circ(0, 0, 11, None, "#ff4a3a", 1.4, opacity=.7) + poly([(-6, 5), (-2, -6), (2, -2), (4, -7), (7, 5)], "#ffffff", "#ff4a3a", 1.2))
-    return p + rect(0, 0, 640, 44, "#081a27", None) + line([(0, 44), (640, 44)], "#5fffd0", 1.4) + text(20, 32, "KNOWN ICEBERGS", 25, "head", "#ff6a5a") + text(620, 33, "143,219", 24, "lcd", "#ff6a5a", "end")
+    return p + rect(0, 0, 640, 44, "#081a27", None) + line([(0, 44), (640, 44)], "#5fffd0", 1.4) + text(20, 32, "KNOWN ICEBERGS", 25, "head", "#ff6a5a") + text(576, 33, "143,219", 24, "lcd", "#ff6a5a", "end")
 
 
 asset("scenes/world-map.png", 640, 480, world(), "STORY OUTRO, dramatic hit of frame 931: there are more of them")
@@ -488,12 +488,12 @@ def planet(cracks=0.):
 
 asset("scenes/space.png", 640, 480, rect(0, 0, 640, 480, rad("#1b2050", "#05060f", r=.8), None) + blur(30, oval(150, 120, 170, 60, "#6a3fb0", None, opacity=.35), oval(520, 380, 180, 70, "#2f6fb0", None, opacity=.35))
       + "".join(circ(q.uniform(0, 640), q.uniform(0, 480), q.uniform(.5, 2), "#fff", None, opacity=round(q.uniform(.35, 1), 2)) for q in [rng(9)] for _ in range(170)), "PLANET CRUSHER backdrop", scale=1.5)
-asset("scenes/planet.png", 280, 280, [planet(c) for c in (0, .2, .4, .6, .8, 1)], "PLANET CRUSHER: cracks spread from the impact at (0, -125); frame = 1 + cracks frame / 164 * 5", anchor=(140, 140), cols=3, scale=1.5, layout={"stage": [320, 250]})
+asset("scenes/planet.png", 320, 320, [planet(c) for c in (0, .2, .4, .6, .8, 1)], "PLANET CRUSHER: cracks spread from the impact at (0, -125); frame = 1 + cracks frame / 164 * 5", anchor=(160, 160), cols=3, scale=1.5, layout={"stage": [320, 250]})
 SPLIT = [(6, -130), (-10, -96), (12, -64), (-14, -30), (10, 4), (-8, 40), (14, 76), (-6, 130)]
 for side, s in (("left", -1), ("right", 1)):
-    half = poly_d(SPLIT + [(s * 150, 130), (s * 150, -130)])
-    asset(f"scenes/planet-{side}.png", 280, 280, clip(half, planet(1), clip(disc_d(125), line(SPLIT, "#ff6a10", 16), line(SPLIT, "#fff0a0", 7))),
-          f"PLANET CRUSHER: {side} half, drifts apart with effects/planet-particle.png in between", anchor=(140, 140), scale=1.5)
+    half = poly_d(SPLIT + [(SPLIT[-1][0], 160), (s * 160, 160), (s * 160, -160), (SPLIT[0][0], -160)])
+    asset(f"scenes/planet-{side}.png", 320, 320, clip(half, planet(1), clip(disc_d(125), line(SPLIT, "#ff6a10", 16), line(SPLIT, "#fff0a0", 7))),
+          f"PLANET CRUSHER: {side} half, drifts apart with effects/planet-particle.png in between", anchor=(160, 160), scale=1.5)
 asset("scenes/impact-ring.png", 300, 90, [oval(0, 0, 20 + 118 * t, 6 + 30 * t, None, "#fff3c4", 7 * (1 - t) + 1.5, opacity=round(1 - t * .85, 2)) for t in (0, .33, .66, 1)], "PLANET CRUSHER: ring where the dummy hits", anchor=(150, 45), cols=2)
 
 # --- secrets in the flight ---------------------------------------------------------------------
