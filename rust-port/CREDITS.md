@@ -37,3 +37,10 @@ All fonts are under the SIL Open Font License 1.1. The license texts are beside 
 
 Everything in `assets/audio/` is synthesized by the scripts in `tools/audio/`. There are no samples and no
 recordings.
+
+## Text
+
+The original's item, medal and challenge texts are not in the published scripts. They are quoted from the
+[Learn to Fly Wiki](https://learntofly.fandom.com), whose contributors transcribed them from the game
+(wiki text: CC BY-SA). The words themselves are by Light Bringer Games. Tutorials, hints, ending comments and
+other missing lines were written for this port.
