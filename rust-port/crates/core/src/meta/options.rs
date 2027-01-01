@@ -159,6 +159,8 @@ pub struct Options {
     pub animations: bool,
     pub control: ControlMode,
     pub keys: KeyBindings,
+    /// New versions install themselves. Not in the original, which was a web page.
+    pub auto_update: bool,
 }
 
 impl Default for Options {
@@ -172,6 +174,7 @@ impl Default for Options {
             animations: true,
             control: ControlMode::Keyboard,
             keys: KeyBindings::default(),
+            auto_update: true,
         }
     }
 }

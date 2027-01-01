@@ -1,5 +1,5 @@
 # Installs the package in dist\ with install.ps1 from a local server, waits for the game it starts
-# to save a screenshot, updates, then uninstalls. It installs into your real user profile.
+# to save a screenshot, lets it update itself, updates with the installer, then uninstalls. It installs into your real user profile.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $app = @{}
@@ -27,7 +27,7 @@ $server = Start-Job -ArgumentList $port, $work.FullName {
     $listener.Start()
     do {
         $context = $listener.GetContext()
-        $file = Join-Path $root ([IO.Path]::GetFileName($context.Request.Url.LocalPath))
+        $file = Join-Path $root $context.Request.Url.LocalPath.TrimStart('/')
         if (Test-Path -PathType Leaf $file) {
             $bytes = [IO.File]::ReadAllBytes($file)
             $context.Response.ContentType = 'text/plain'
@@ -39,7 +39,7 @@ $server = Start-Job -ArgumentList $port, $work.FullName {
     } until ($context.Request.Url.LocalPath -eq '/stop')
 }
 $url = "http://localhost:$port"
-$saved = $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_SHOT_WINDOW, $env:LTF_SHOT_FRAMES, $env:LTF_NO_START
+$saved = $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_SHOT_WINDOW, $env:LTF_SHOT_FRAMES, $env:LTF_NO_START, $env:LTF_DATA, $env:LTF_UPDATE_URL
 try {
     $env:LTF_BASE_URL = $url
     for ($i = 0; ; $i++) {
@@ -71,9 +71,29 @@ try {
     "Screenshot after $([int]$started.Elapsed.TotalSeconds)s, $((Get-Item $shot).Length) bytes"
     Assert (Test-Path $shortcut) 'no Start menu shortcut'
 
+    '== The game updates itself'
+    $release = New-Item -ItemType Directory "$work\download\v99.0.0"
+    New-Item -ItemType Directory "$work\latest\download" | Out-Null
+    Set-Content -Encoding ascii "$work\latest\download\VERSION" '99.0.0'
+    Set-Content -Encoding ascii "$release\$name" 'a new version'
+    $new = (Get-FileHash "$release\$name").Hash
+    Set-Content -Encoding ascii "$release\SHA256SUMS" "$($new.ToLower())  $name"
+    $env:LTF_SHOT = $env:LTF_SHOT_WINDOW = $null
+    $env:LTF_DATA = "$work\data"
+    $env:LTF_UPDATE_URL = $url
+    $running = Start-Process "$dir\$bin.exe" -PassThru
+    $updated = $false
+    for ($i = 0; $i -lt 120 -and -not $updated; $i++) {
+        Start-Sleep -Milliseconds 500
+        $updated = (Get-FileHash "$dir\$bin.exe" -ErrorAction SilentlyContinue).Hash -eq $new
+    }
+    Assert $updated 'the game did not update itself'
+    Assert (-not $running.HasExited) 'the game did not keep running'
+    $running | Stop-Process -PassThru | Wait-Process
+    $env:LTF_DATA = $env:LTF_UPDATE_URL = $null
+
     '== Update'
     $env:LTF_NO_START = '1'
-    Set-Content "$dir\$bin.exe" 'an old version'
     Invoke-RestMethod "$url/install.ps1" | Invoke-Expression
     Assert ((Get-FileHash "$dir\$bin.exe").Hash -eq $hash) 'the installed game is not the packaged one'
     Assert (-not (Test-Path "$dir\*.new")) 'the update left files behind'
@@ -100,7 +120,7 @@ try {
     'All good'
 }
 finally {
-    $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_SHOT_WINDOW, $env:LTF_SHOT_FRAMES, $env:LTF_NO_START = $saved
+    $env:LTF_BASE_URL, $env:LTF_SHOT, $env:LTF_SHOT_WINDOW, $env:LTF_SHOT_FRAMES, $env:LTF_NO_START, $env:LTF_DATA, $env:LTF_UPDATE_URL = $saved
     # Stop-Job would wait two minutes for the blocked listener, so ask it to finish.
     try { Invoke-WebRequest -UseBasicParsing "$url/stop" | Out-Null } catch { } # 404
     Wait-Job $server -Timeout 10 | Remove-Job

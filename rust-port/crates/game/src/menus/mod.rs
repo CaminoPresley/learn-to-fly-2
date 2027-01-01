@@ -11,6 +11,7 @@ mod options;
 mod shop;
 mod slots;
 mod system;
+mod updates;
 
 use crate::kit::{input::ReadInput, prelude::*};
 
@@ -29,6 +30,7 @@ impl Plugin for MenusPlugin {
             options::plugin,
             shop::plugin,
             system::plugin,
+            updates::plugin,
         ))
         .add_systems(Update, uncovered.pipe(slide))
         // One Escape closes one window. All of them have to look before any of them acts, so

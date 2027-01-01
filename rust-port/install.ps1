@@ -61,7 +61,8 @@
         Remove-Item -Recurse -Force $tmp
     }
 
-    # An entry in Settings > Apps, with the script it runs to uninstall.
+    # An entry in Settings > Apps, with the script it runs to uninstall. It names no version, as the
+    # game updates itself.
     Set-Content -Encoding UTF8 "$dir\uninstall.ps1" @"
 `$ErrorActionPreference = 'Stop'
 if (Get-Process '$bin' -ErrorAction SilentlyContinue | Where-Object Path -eq "`$PSScriptRoot\$bin.exe") {
@@ -77,7 +78,6 @@ Remove-Item -Recurse -Force `$PSScriptRoot
     $values = @{
         DisplayName          = $title
         DisplayIcon          = $exe
-        DisplayVersion       = (Get-Item $exe).VersionInfo.ProductVersion
         Publisher            = 'CaminoPresley'
         InstallLocation      = $dir
         UninstallString      = $uninstall

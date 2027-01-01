@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 . packaging/app.env
 export MACOSX_DEPLOYMENT_TARGET=11.0
+export LTF_PACKAGED=1 # may update itself
 
 arm=aarch64-apple-darwin
 intel=x86_64-apple-darwin

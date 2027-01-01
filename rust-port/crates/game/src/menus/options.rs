@@ -1,4 +1,4 @@
-//! The options window: sound, quality, controls, clearing the data, credits and quitting
+//! The options window: sound, quality, controls, updates, clearing the data, credits and quitting
 //! (`scripts/Main timeline.as` L648-L791, `Library/!System/!SystemButtons/sys_options_menu.as`).
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use game_core::{
@@ -6,10 +6,10 @@ use game_core::{
     meta::options::{Control, KeyBindings, KeyCode as FlashKey, Options, Quality},
 };
 
-use super::{Slide, labelled};
+use super::{Slide, labelled, updates};
 use crate::{kit::prelude::*, story::ForgetPopups};
 
-const INK: Color = Color::srgb(0.12, 0.12, 0.13);
+pub(super) const INK: Color = Color::srgb(0.12, 0.12, 0.13);
 const ESCAPE: FlashKey = FlashKey(27);
 
 const CREDITS: &str = "This is an unofficial, non-commercial fan port. It is not made or endorsed by \
@@ -27,6 +27,7 @@ enum Page {
     Assign(Control),
     ClearData,
     Quit,
+    Updates,
     Credits,
 }
 
@@ -62,6 +63,7 @@ enum Setting {
     Animations,
     Control(ControlMode),
     Fullscreen,
+    AutoUpdate,
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -111,7 +113,7 @@ fn build(
             commands.entity(old).despawn();
         }
         let name = match window.0 {
-            Page::Main | Page::Credits => "ui/options.png",
+            Page::Main | Page::Updates | Page::Credits => "ui/options.png",
             Page::Mouse => "ui/controls-mouse.png",
             Page::Keyboard | Page::Assign(_) => "ui/controls-keyboard.png",
             Page::ClearData | Page::Quit => "ui/dialog.png",
@@ -129,6 +131,7 @@ fn build(
         }
         match window.0 {
             Page::Main => main_page(&mut commands, panel, &session),
+            Page::Updates => updates_page(&mut commands, panel),
             Page::Credits => credits_page(&mut commands, panel),
             Page::Mouse => {
                 let back = place_button(&mut commands, panel, "ui/button-back.png", 302.0, 254.0);
@@ -287,14 +290,14 @@ fn main_page(commands: &mut Commands, panel: Entity, session: &Session) {
         ))
         .id();
     leads_to(commands, clear, Page::ClearData);
-    let credits = commands
+    let updates = commands
         .spawn((
-            labelled("ui/blank-small-blue.png", "CREDITS"),
+            labelled("ui/blank-small-blue.png", "UPDATES"),
             rel(185.0, 309.0, 1.0),
             ChildOf(panel),
         ))
         .id();
-    leads_to(commands, credits, Page::Credits);
+    leads_to(commands, updates, Page::Updates);
 
     use game_core::meta::Screen;
     if !matches!(session.screen(), Screen::Loading | Screen::MainMenu) {
@@ -305,15 +308,15 @@ fn main_page(commands: &mut Commands, panel: Entity, session: &Session) {
     commands.entity(done).observe(close);
 }
 
-/// Covers the option rows with a sheet of its own.
-fn credits_page(commands: &mut Commands, panel: Entity) {
+/// Covers the option rows with an empty sheet.
+fn sheet(commands: &mut Commands, panel: Entity, title: &str) {
     commands.spawn((
         Sprite::from_color(Color::srgb(0.97, 0.95, 0.88), Vec2::new(382.0, 246.0)),
         rel(210.0, 169.0, 0.5),
         ChildOf(panel),
     ));
     commands.spawn((
-        Label::new("Credits")
+        Label::new(title)
             .font(Font::Head)
             .size(20.0)
             .color(INK)
@@ -321,6 +324,38 @@ fn credits_page(commands: &mut Commands, panel: Entity) {
         rel(210.0, 66.0, 1.0),
         ChildOf(panel),
     ));
+}
+
+fn updates_page(commands: &mut Commands, panel: Entity) {
+    sheet(commands, panel, "Updates");
+    commands
+        .spawn((
+            Setting::AutoUpdate,
+            Picture::new("ui/checkbox.png"),
+            Hotspot::new(-14.0, -14.0, 180.0, 28.0).sound("beep1"),
+            rel(50.0, 104.0, 1.0),
+            ChildOf(panel),
+            children![(
+                Label::new("Automatic updates").color(INK),
+                rel(16.0, 0.0, 0.1)
+            )],
+        ))
+        .observe(change_setting);
+    updates::page(commands, panel);
+    let credits = commands
+        .spawn((
+            labelled("ui/blank-small-blue.png", "CREDITS"),
+            rel(185.0, 309.0, 1.0),
+            ChildOf(panel),
+        ))
+        .id();
+    leads_to(commands, credits, Page::Credits);
+    let back = place_button(commands, panel, "ui/button-back.png", 302.0, 306.0);
+    leads_to(commands, back, Page::Main);
+}
+
+fn credits_page(commands: &mut Commands, panel: Entity) {
+    sheet(commands, panel, "Credits");
     commands.spawn((
         Label::new(CREDITS)
             .size(15.0)
@@ -331,7 +366,7 @@ fn credits_page(commands: &mut Commands, panel: Entity) {
         ChildOf(panel),
     ));
     let back = place_button(commands, panel, "ui/button-back.png", 302.0, 306.0);
-    leads_to(commands, back, Page::Main);
+    leads_to(commands, back, Page::Updates);
 }
 
 fn keyboard_page(
@@ -427,6 +462,7 @@ pub(super) fn close_with_escape(
                 continue;
             }
             Page::Assign(_) => Page::Keyboard,
+            Page::Credits => Page::Updates,
             _ => Page::Main,
         };
     }
@@ -451,6 +487,10 @@ fn change_setting(
         Setting::Animations => {
             let options = session.options_mut();
             options.animations = !options.animations;
+        }
+        Setting::AutoUpdate => {
+            let options = session.options_mut();
+            options.auto_update = !options.auto_update;
         }
         Setting::Control(control) => {
             session.options_mut().control = control;
@@ -525,6 +565,7 @@ fn show_settings(
             Setting::Quality(quality) => options.quality == quality,
             Setting::Transitions => options.transitions,
             Setting::Animations => options.animations,
+            Setting::AutoUpdate => options.auto_update,
             Setting::Control(control) => options.control == control,
             Setting::Fullscreen => windows
                 .iter()

@@ -1307,8 +1307,12 @@ fn options_survive_and_can_be_cleared() {
     assert!(game.take_save_request());
     let mut game = menu(game.save_file());
     assert_eq!(game.options().control, ControlMode::Mouse);
+    game.options_mut().auto_update = false;
     game.clear_data();
     assert_eq!(game.screen(), Screen::Loading);
-    assert_eq!(game.save_file(), SaveFile::default());
+    // Nobody who updates by hand wants that undone along with the medals.
+    let mut expected = SaveFile::default();
+    expected.profile.options.auto_update = false;
+    assert_eq!(game.save_file(), expected);
     assert_eq!(game.profile().ramp_angle, RampAngle::default());
 }

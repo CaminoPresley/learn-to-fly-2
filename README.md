@@ -13,12 +13,14 @@ Learn to Fly 2 (2011) as a normal desktop game for Windows, macOS and Linux. It 
 Open the file you downloaded. The game is one file with everything inside. It isn't signed, so your system may ask about it the first time:
 
 - **Windows:** choose **More info**, then **Run anyway**.
-- **macOS:** unzip it and open the app once. Then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
+- **macOS:** unzip it, move the app to **Applications** and open it once. Then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 - **Linux:** extract the archive and open `learn-to-fly-2` inside. It needs a 64-bit PC with Ubuntu 22.04 or newer, or similar.
+
+If you change your headphones or speakers while playing and the sound stops, restart the game.
 
 ### Or use one command
 
-It downloads the game, adds it to your apps and starts it. Run it again to update.
+It downloads the game, adds it to your apps and starts it.
 
 macOS or Linux:
 
@@ -32,6 +34,10 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/CaminoPresley/learn-to-fly-2/main/rust-port/install.ps1 | iex
 ```
 
+### Updates
+
+The game keeps itself up to date. When it starts, it looks for a new version on GitHub and installs it in the background, ready for the next time you play. To decide yourself, turn off **Automatic updates** in the options and choose **Check for updates** whenever you like.
+
 ## What's in this repository
 
 | Folder | What it is |
@@ -39,6 +45,7 @@ irm https://raw.githubusercontent.com/CaminoPresley/learn-to-fly-2/main/rust-por
 | [`rust-port/`](rust-port) | **The port.** All of the new code, art and sound |
 | [`rust-port/crates/core`](rust-port/crates/core) | The game's rules: flight, prices, progression and saves |
 | [`rust-port/crates/game`](rust-port/crates/game) | The Bevy app: screens, drawing, sound and input |
+| [`rust-port/crates/updater`](rust-port/crates/updater) | Installs new versions |
 | [`rust-port/assets`](rust-port/assets) | Art, sound and fonts, built into the game. See the [credits](rust-port/CREDITS.md) |
 | [`rust-port/packaging`](rust-port/packaging) | How the downloads are built and released |
 | [`scripts/`](scripts) | The original ActionScript, unchanged |

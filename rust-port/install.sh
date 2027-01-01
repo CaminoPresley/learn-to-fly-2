@@ -73,9 +73,10 @@ main() {
 
   if [ -n "${LTF_UNINSTALL:-}" ]; then
     if [ "$(uname -s)" = Darwin ]; then
-      rm -rf "$app"
+      rm -rf "$app" "$HOME/Applications/.$bin-update"
     else
       rm -f "$exe" "$entry" "$icon" "$license"
+      rm -rf "$HOME/.local/bin/.$bin-update"
       rmdir "$data/doc/$bin" 2>/dev/null || true
     fi
     echo "$title is uninstalled. Your saves were kept."

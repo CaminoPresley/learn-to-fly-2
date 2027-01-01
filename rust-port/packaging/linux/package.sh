@@ -12,7 +12,7 @@ docker build -t ltf-linux-build packaging/linux
 # Same paths inside and out, so cached builds stay valid.
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$repo:$repo" -v "$sysroot:$sysroot:ro" -v "$cargo_home/registry:$cargo_home/registry" \
-  -e HOME=/tmp -e CARGO_HOME="$cargo_home" -e CARGO_INCREMENTAL=0 -e CARGO_TERM_COLOR \
+  -e HOME=/tmp -e CARGO_HOME="$cargo_home" -e CARGO_INCREMENTAL=0 -e CARGO_TERM_COLOR -e LTF_PACKAGED=1 \
   -e PATH="$sysroot/bin:/usr/bin:/bin" -w "$PWD" ltf-linux-build \
   cargo build --release --locked -p "$BIN"
 

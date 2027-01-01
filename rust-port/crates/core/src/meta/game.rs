@@ -288,11 +288,14 @@ impl Game {
         &mut self.profile.options
     }
 
-    /// "Clear data": forgets everything and starts over at the loading screen.
+    /// "Clear data": forgets everything and starts over at the loading screen. Whether the game may
+    /// update itself is not the kind of data meant, so that stays.
     pub fn clear_data(&mut self) {
         let clock = self.clock;
         let rng = self.rng.clone();
+        let auto_update = self.profile.options.auto_update;
         *self = Self::new(SaveFile::default(), 0);
+        self.profile.options.auto_update = auto_update;
         self.clock = clock;
         self.rng = rng;
         self.save_requested = true;

@@ -20,6 +20,7 @@ if ($LASTEXITCODE) { throw 'rc.exe failed' }
 
 # A static C runtime means players never need the Visual C++ redistributable.
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Ctarget-feature=+crt-static'
+$env:LTF_PACKAGED = '1' # may update itself
 cargo rustc --release --locked -p $bin --bin $bin -- -C "link-arg=$res"
 if ($LASTEXITCODE) { throw 'cargo failed' }
 

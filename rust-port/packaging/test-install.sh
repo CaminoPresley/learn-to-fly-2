@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the package in dist/ with install.sh from a local server, waits for the game it starts
-# to save a screenshot, updates, then uninstalls. It installs into your real home directory.
+# to save a screenshot, lets it update itself, updates with the installer, then uninstalls. It installs into your real home directory.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . packaging/app.env
@@ -66,9 +66,36 @@ if pgrep -x "$BIN"; then
   exit 1
 fi
 
-echo "== Update"
+echo "== The game updates itself"
 packaged=$(sums < "$binary")
-echo "an old version" > "$binary"
+release=$work/download/v99.0.0
+mkdir -p "$release" "$work/latest/download"
+echo 99.0.0 > "$work/latest/download/VERSION"
+if [ "$(uname)" = Darwin ]; then
+  package=$BIN-macos-universal.zip
+  mkdir -p "$work/next/$TITLE.app/Contents/MacOS"
+  echo "a new version" > "$work/next/$TITLE.app/Contents/MacOS/$BIN"
+  ditto -c -k --keepParent "$work/next/$TITLE.app" "$release/$package"
+else
+  package=$BIN-linux-x64.tar.gz
+  mkdir -p "$work/next/$BIN"
+  echo "a new version" > "$work/next/$BIN/$BIN"
+  tar -C "$work/next" -czf "$release/$package" "$BIN"
+fi
+(cd "$release" && sums "$package" > SHA256SUMS)
+LTF_DATA=$work/data LTF_UPDATE_URL=$LTF_BASE_URL "$binary" &
+game=$!
+for _ in $(seq 120); do
+  ! grep -qsx "a new version" "$binary" || break
+  sleep 0.5
+done
+grep -x "a new version" "$binary"
+sleep 1
+[ ! -e "$(dirname "$installed")/.$BIN-update" ]
+kill "$game" # which must still be running
+wait "$game" || true
+
+echo "== Update"
 LTF_NO_START=1 sh < install.sh
 [ "$(sums < "$binary")" = "$packaged" ]
 [ -x "$binary" ]
