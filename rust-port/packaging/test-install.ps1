@@ -97,13 +97,16 @@ try {
     $env:LTF_SHOT = $env:LTF_SHOT_WINDOW = $null
     $env:LTF_DATA = "$work\data"
     $env:LTF_UPDATE_URL = $url
-    $running = Start-Process "$dir\$bin.exe" -PassThru
+    $running = Start-Process "$dir\$bin.exe" -PassThru -RedirectStandardError "$work\log.txt"
     $updated = $false
     for ($i = 0; $i -lt 120 -and -not $updated; $i++) {
         Start-Sleep -Milliseconds 500
-        $updated = (Get-FileHash "$dir\$bin.exe" -ErrorAction SilentlyContinue).Hash -eq $new
+        # Reading the file would keep the game from replacing it.
+        $updated = (Get-Item "$dir\$bin.exe" -ErrorAction SilentlyContinue).Length -eq (Get-Item "$release\$name").Length
     }
+    if (-not $updated) { Get-Content "$work\log.txt" }
     Assert $updated 'the game did not update itself'
+    Assert ((Get-FileHash "$dir\$bin.exe").Hash -eq $new) 'the update is not the released file'
     Assert (-not $running.HasExited) 'the game did not keep running'
     Stop-Game $running
     $env:LTF_DATA = $env:LTF_UPDATE_URL = $null

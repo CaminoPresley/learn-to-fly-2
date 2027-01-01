@@ -295,6 +295,26 @@ fn a_game_that_someone_else_replaced_is_left_alone() {
     assert_eq!(setup.installed(), "0.9.1-by-hand");
 }
 
+#[cfg(windows)]
+#[test]
+fn whoever_reads_the_game_only_delays_the_update() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    let setup = Setup::new();
+    setup.release("1.0.0");
+    let mut options = fs::OpenOptions::new();
+    options.read(true).share_mode(FILE_SHARE_READ);
+    let reader = options.open(&setup.installation.target).unwrap();
+    assert!(fs::rename(&setup.installation.target, setup.folder.join("x")).is_err());
+    let done = thread::spawn(move || {
+        thread::sleep(Duration::from_secs(1));
+        drop(reader);
+    });
+    assert!(setup.update().is_ok());
+    assert!(done.is_finished());
+    assert_eq!(setup.installed(), "1.0.0");
+}
+
 #[test]
 fn only_folders_of_the_updater_are_removed() {
     let setup = Setup::new();

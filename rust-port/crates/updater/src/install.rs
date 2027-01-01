@@ -14,6 +14,10 @@ use std::{
 /// More than any package will ever be.
 const MOST_BYTES: u64 = 1 << 30;
 
+/// Windows renames no file that another program reads, such as a virus scanner or a backup. They
+/// are done after a while.
+const PATIENCE: Duration = Duration::from_secs(30);
+
 /// Marks a folder as made here, and is locked as long as it is in use.
 const MARK: &str = "made-by-the-updater";
 
@@ -222,15 +226,27 @@ impl Installation {
         wanted(talk)?;
         self.try_out(version, &workshop.join(&self.unpacked))?;
 
-        let closing = lock(&talk.closing);
-        wanted(talk)?;
-        if *closing {
-            return Err(Stop::Unwanted);
+        let limit = Instant::now() + PATIENCE;
+        loop {
+            let closing = lock(&talk.closing);
+            wanted(talk)?;
+            if *closing {
+                return Err(Stop::Unwanted);
+            }
+            if self.look.is_none() || self.look != self.look_now() {
+                return Err(failed("the game was replaced meanwhile"));
+            }
+            match self.swap(workshop) {
+                Ok(()) => return Ok(()),
+                Err(error) if !cfg!(windows) || Instant::now() > limit => {
+                    return Err(because(Problem::Failed)(error));
+                }
+                Err(_) => {}
+            }
+            // Not while waiting: the game may want to end, and the player to stop this.
+            drop(closing);
+            thread::sleep(Duration::from_millis(100));
         }
-        if self.look.is_none() || self.look != self.look_now() {
-            return Err(failed("the game was replaced meanwhile"));
-        }
-        self.swap(workshop).map_err(because(Problem::Failed))
     }
 
     /// The new version must be complete and start on this computer.
@@ -259,7 +275,12 @@ impl Installation {
             let old = workshop.join("old");
             fs::rename(&self.target, &old)?;
             fs::rename(new, &self.target).inspect_err(|_| {
-                fs::rename(&old, &self.target).ok();
+                for _ in 0..50 {
+                    if fs::rename(&old, &self.target).is_ok() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(20));
+                }
             })
         }
     }
