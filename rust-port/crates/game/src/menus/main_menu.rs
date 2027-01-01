@@ -1,7 +1,7 @@
 //! Title, "new game" and "load game" (`scripts/Library/!MainMenu/mainmenu.as`).
 use game_core::{flight::config::GameMode, meta::save::SlotList};
 
-use super::{Slide, slots};
+use super::{Slide, labelled, slots};
 use crate::kit::prelude::*;
 
 /// Tick at which the title hits the ground and the music starts (frame 79).
@@ -187,6 +187,7 @@ fn build(
                 go_to(&mut commands, new, Panel::NewGame);
                 let load = menu_button(&mut commands, root, "menu/load-game.png", 1, 300.0);
                 go_to(&mut commands, load, Panel::LoadGame);
+                exit_button(&mut commands, root);
             }
             Panel::NewGame => {
                 for (order, mode, name, locked, high) in [
@@ -265,6 +266,24 @@ fn menu_button(commands: &mut Commands, root: Entity, name: &str, order: u8, hig
             ChildOf(root),
         ))
         .id()
+}
+
+/// The original ran in a web page and needed no way out.
+fn exit_button(commands: &mut Commands, root: Entity) {
+    const Y: f32 = 438.0;
+    let start = rel(660.0 + 60.0 * 2.0, Y, 1.0);
+    commands
+        .spawn((
+            Content,
+            Raises(0.25),
+            labelled("ui/blank-medium-grey.png", "EXIT GAME"),
+            start,
+            Slide::new(start, rel(438.0, Y, 1.0), 18.0),
+            ChildOf(root),
+        ))
+        .observe(|_: On<Clicked>, mut exit: MessageWriter<AppExit>| {
+            exit.write(AppExit::Success);
+        });
 }
 
 fn go_to(commands: &mut Commands, entity: Entity, panel: Panel) {

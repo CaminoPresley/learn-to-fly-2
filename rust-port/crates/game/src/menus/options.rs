@@ -160,13 +160,18 @@ fn build(
                     },
                 );
             }
+            Page::Quit if in_menu(&session) => {
+                let yes = question(&mut commands, panel, "Exit the game?");
+                commands.entity(yes).observe(exit);
+            }
             Page::Quit => {
-                let yes = question(
+                let [menu, program] = ways_out(
                     &mut commands,
                     panel,
-                    "Go back to the main menu? The current day will be lost.",
+                    "Stop playing? The current day will be lost.",
                 );
-                commands.entity(yes).observe(
+                commands.entity(program).observe(exit);
+                commands.entity(menu).observe(
                     |_: On<Clicked>,
                      mut commands: Commands,
                      mut session: ResMut<Session>,
@@ -186,6 +191,23 @@ fn build(
     }
 }
 
+/// Before any game is loaded.
+fn in_menu(session: &Session) -> bool {
+    use game_core::meta::Screen;
+    matches!(session.screen(), Screen::Loading | Screen::MainMenu)
+}
+
+/// Ends the program. Whatever is not on disk yet is written in the same frame.
+fn exit(_: On<Clicked>, mut session: ResMut<Session>, mut exit: MessageWriter<AppExit>) {
+    // A won game gets what it has earned, as on the way to the main menu.
+    if !in_menu(&session)
+        && let Err(refusal) = session.quit_to_menu()
+    {
+        warn!("can't settle the game before the exit: {refusal}");
+    }
+    exit.write(AppExit::Success);
+}
+
 fn place_button(commands: &mut Commands, panel: Entity, name: &str, x: f32, y: f32) -> Entity {
     commands
         .spawn((button(name), rel(x, y, 1.0), ChildOf(panel)))
@@ -201,6 +223,24 @@ fn question(commands: &mut Commands, panel: Entity, text: &str) -> Entity {
     let no = place_button(commands, panel, "ui/button-no.png", 172.0, 118.0);
     leads_to(commands, no, Page::Main);
     yes
+}
+
+/// Fills the dialog with the way to the main menu, the way out of the program, and "no".
+fn ways_out(commands: &mut Commands, panel: Entity, text: &str) -> [Entity; 2] {
+    if let Some(field) = art::info("ui/dialog.png").text_box("/text") {
+        commands.spawn((Label::in_box(&field, text), ChildOf(panel)));
+    }
+    let no = place_button(commands, panel, "ui/button-no.png", 214.0, 118.0);
+    leads_to(commands, no, Page::Main);
+    [("MAIN MENU", 20.0), ("EXIT GAME", 117.0)].map(|(caption, x)| {
+        commands
+            .spawn((
+                labelled("ui/blank-small-blue.png", caption),
+                rel(x, 120.0, 1.0),
+                ChildOf(panel),
+            ))
+            .id()
+    })
 }
 
 fn main_page(commands: &mut Commands, panel: Entity, session: &Session) {
@@ -299,11 +339,8 @@ fn main_page(commands: &mut Commands, panel: Entity, session: &Session) {
         .id();
     leads_to(commands, updates, Page::Updates);
 
-    use game_core::meta::Screen;
-    if !matches!(session.screen(), Screen::Loading | Screen::MainMenu) {
-        let quit = place_button(commands, panel, "ui/button-quit.png", 18.0, 306.0);
-        leads_to(commands, quit, Page::Quit);
-    }
+    let quit = place_button(commands, panel, "ui/button-quit.png", 18.0, 306.0);
+    leads_to(commands, quit, Page::Quit);
     let done = place_button(commands, panel, "ui/button-done.png", 302.0, 306.0);
     commands.entity(done).observe(close);
 }
