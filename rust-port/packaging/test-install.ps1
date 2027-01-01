@@ -11,12 +11,15 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$($app.TITLE).
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$bin"
 function Assert($ok, $message) { if (-not $ok) { throw $message } }
 # Wait-Process is content with an exit code, which a process has before it is gone.
-function Stop-Game($process) {
-    $process | Stop-Process
-    for ($i = 0; Get-Process -Id $process.Id -ErrorAction SilentlyContinue; $i++) {
-        Assert ($i -lt 300) 'the game did not go away'
+function Wait-Gone($message) {
+    for ($i = 0; Get-Process $bin -ErrorAction SilentlyContinue; $i++) {
+        Assert ($i -lt 300) $message
         Start-Sleep -Milliseconds 100
     }
+}
+function Stop-Game($process) {
+    $process | Stop-Process
+    Wait-Gone 'the stopped game did not go away'
 }
 Assert (-not (Test-Path $dir)) "$dir already exists: uninstall it first"
 
@@ -73,8 +76,7 @@ try {
     Invoke-RestMethod "$url/install.ps1" | Invoke-Expression
     for ($i = 0; $i -lt 240 -and -not (Test-Path $shot); $i++) { Start-Sleep -Milliseconds 500 }
     Assert (Test-Path $shot) 'the game did not save a screenshot'
-    Wait-Process -Name $bin -Timeout 20 -ErrorAction SilentlyContinue
-    Assert (-not (Get-Process $bin -ErrorAction SilentlyContinue)) 'the game did not quit'
+    Wait-Gone 'the game did not quit'
     # An empty picture of this size is only a few kilobytes.
     Assert ((Get-Item $shot).Length -gt 40000) 'the screenshot is empty'
     "Screenshot after $([int]$started.Elapsed.TotalSeconds)s, $((Get-Item $shot).Length) bytes"
