@@ -1,0 +1,29 @@
+[package]
+name = "learn-to-fly-2"
+description = "Unofficial Rust and Bevy port of Learn to Fly 2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+game-core = { path = "../core" }
+updater = { path = "../updater" }
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "audio"] }
+serde.workspace = true
+serde_json.workspace = true
+directories = "6"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# In the versions bevy uses; winit only for the window icon.
+image = { version = "0.25", default-features = false, features = ["png"] }
+winit = { version = "0.30", default-features = false }
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+# Only to turn on OpenGL for machines without Vulkan or Direct3D 12, which `bevy` does not pass on.
+bevy_render = { version = "0.20.1", default-features = false, features = ["gles"] }
+
+# Bevy systems take their queries and resources as arguments.
+[lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"

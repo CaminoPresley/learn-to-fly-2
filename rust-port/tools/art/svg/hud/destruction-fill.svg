@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="380" height="10" viewBox="0 0 380 10">
+<g transform="translate(0 0)"><linearGradient id="l380" x1="0.5" y1="0" x2="0.5" y2="1"><stop offset="0" stop-color="#ff5147"/><stop offset="0.5" stop-color="#c4140c"/><stop offset="1" stop-color="#8f0b06"/></linearGradient><rect x="0" y="0" width="380" height="10" rx="0" fill="url(#l380)"/><rect x="0" y="1" width="380" height="2.6" rx="0" opacity="0.45" fill="#fff"/></g>
+</svg>

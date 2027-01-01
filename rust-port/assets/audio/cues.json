@@ -1,0 +1,1910 @@
+{
+ "about": "Original synthesized audio, no samples or third-party material. Built by tools/audio/make_audio.py; edit that, not this.",
+ "volume": "Linear gain at full volume settings, from the original scripts. Files leave headroom for SFX_MULT up to 1.7.",
+ "cues": [
+  {
+   "cue": "basic1",
+   "file": "basic1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 1 (basic), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "basic",
+   "layer": 1,
+   "seconds": 26.667,
+   "samples": 1176000,
+   "channels": 2,
+   "peak_dbfs": -3.3,
+   "lufs": -16.0
+  },
+  {
+   "cue": "basic2",
+   "file": "basic2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 1 (basic), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "basic",
+   "layer": 2,
+   "seconds": 26.667,
+   "samples": 1176000,
+   "channels": 2,
+   "peak_dbfs": -5.8,
+   "lufs": -16.0
+  },
+  {
+   "cue": "basic3",
+   "file": "basic3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 1 (basic), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "basic",
+   "layer": 3,
+   "seconds": 26.667,
+   "samples": 1176000,
+   "channels": 2,
+   "peak_dbfs": -5.6,
+   "lufs": -16.1
+  },
+  {
+   "cue": "rock1",
+   "file": "rock1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 2 (rock), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "rock",
+   "layer": 1,
+   "seconds": 25.6,
+   "samples": 1128960,
+   "channels": 2,
+   "peak_dbfs": -2.1,
+   "lufs": -16.2
+  },
+  {
+   "cue": "rock2",
+   "file": "rock2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 2 (rock), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ],
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     32
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "rock",
+   "layer": 2,
+   "also": {
+    "when": "Intro scene, frames 1075 to 1488",
+    "volume": 0.7125,
+    "loop": false
+   },
+   "seconds": 25.6,
+   "samples": 1128960,
+   "channels": 2,
+   "peak_dbfs": -6.0,
+   "lufs": -16.1
+  },
+  {
+   "cue": "rock3",
+   "file": "rock3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 2 (rock), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "rock",
+   "layer": 3,
+   "seconds": 25.6,
+   "samples": 1128960,
+   "channels": 2,
+   "peak_dbfs": -5.9,
+   "lufs": -16.1
+  },
+  {
+   "cue": "surf1",
+   "file": "surf1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 3 (surf), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "surf",
+   "layer": 1,
+   "seconds": 24.0,
+   "samples": 1058400,
+   "channels": 2,
+   "peak_dbfs": -2.3,
+   "lufs": -16.1
+  },
+  {
+   "cue": "surf2",
+   "file": "surf2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 3 (surf), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "surf",
+   "layer": 2,
+   "seconds": 24.0,
+   "samples": 1058400,
+   "channels": 2,
+   "peak_dbfs": -3.5,
+   "lufs": -16.2
+  },
+  {
+   "cue": "surf3",
+   "file": "surf3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 3 (surf), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "surf",
+   "layer": 3,
+   "seconds": 24.0,
+   "samples": 1058400,
+   "channels": 2,
+   "peak_dbfs": -4.5,
+   "lufs": -16.2
+  },
+  {
+   "cue": "funk1",
+   "file": "funk1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 4 (funk), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "funk",
+   "layer": 1,
+   "seconds": 26.667,
+   "samples": 1176000,
+   "channels": 2,
+   "peak_dbfs": -4.4,
+   "lufs": -16.1
+  },
+  {
+   "cue": "funk2",
+   "file": "funk2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 4 (funk), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "funk",
+   "layer": 2,
+   "seconds": 26.667,
+   "samples": 1176000,
+   "channels": 2,
+   "peak_dbfs": -4.8,
+   "lufs": -16.1
+  },
+  {
+   "cue": "funk3",
+   "file": "funk3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 4 (funk), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "funk",
+   "layer": 3,
+   "seconds": 26.667,
+   "samples": 1176000,
+   "channels": 2,
+   "peak_dbfs": -4.2,
+   "lufs": -16.1
+  },
+  {
+   "cue": "techno1",
+   "file": "techno1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 5 (techno), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "techno",
+   "layer": 1,
+   "seconds": 29.091,
+   "samples": 1282909,
+   "channels": 2,
+   "peak_dbfs": -4.5,
+   "lufs": -16.0
+  },
+  {
+   "cue": "techno2",
+   "file": "techno2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 5 (techno), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "techno",
+   "layer": 2,
+   "seconds": 29.091,
+   "samples": 1282909,
+   "channels": 2,
+   "peak_dbfs": -6.9,
+   "lufs": -16.1
+  },
+  {
+   "cue": "techno3",
+   "file": "techno3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 5 (techno), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "techno",
+   "layer": 3,
+   "seconds": 29.091,
+   "samples": 1282909,
+   "channels": 2,
+   "peak_dbfs": -6.0,
+   "lufs": -16.1
+  },
+  {
+   "cue": "hiphop1",
+   "file": "hiphop1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 6 (hiphop), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "hiphop",
+   "layer": 1,
+   "seconds": 31.304,
+   "samples": 1380522,
+   "channels": 2,
+   "peak_dbfs": -2.2,
+   "lufs": -16.1
+  },
+  {
+   "cue": "hiphop2",
+   "file": "hiphop2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 6 (hiphop), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "hiphop",
+   "layer": 2,
+   "seconds": 31.304,
+   "samples": 1380522,
+   "channels": 2,
+   "peak_dbfs": -1.7,
+   "lufs": -16.1
+  },
+  {
+   "cue": "hiphop3",
+   "file": "hiphop3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 6 (hiphop), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "hiphop",
+   "layer": 3,
+   "seconds": 31.304,
+   "samples": 1380522,
+   "channels": 2,
+   "peak_dbfs": -2.6,
+   "lufs": -16.1
+  },
+  {
+   "cue": "smooth1",
+   "file": "smooth1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 7 (smooth), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "smooth",
+   "layer": 1,
+   "seconds": 30.0,
+   "samples": 1323000,
+   "channels": 2,
+   "peak_dbfs": -3.2,
+   "lufs": -16.0
+  },
+  {
+   "cue": "smooth2",
+   "file": "smooth2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 7 (smooth), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "smooth",
+   "layer": 2,
+   "seconds": 30.0,
+   "samples": 1323000,
+   "channels": 2,
+   "peak_dbfs": -4.2,
+   "lufs": -16.1
+  },
+  {
+   "cue": "smooth3",
+   "file": "smooth3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 7 (smooth), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "smooth",
+   "layer": 3,
+   "seconds": 30.0,
+   "samples": 1323000,
+   "channels": 2,
+   "peak_dbfs": -4.8,
+   "lufs": -16.1
+  },
+  {
+   "cue": "old1",
+   "file": "old1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 8 (old), layer 1: heard at speeds below about 75; also previewed in the bonus shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "old",
+   "layer": 1,
+   "seconds": 30.0,
+   "samples": 1323000,
+   "channels": 2,
+   "peak_dbfs": -5.1,
+   "lufs": -16.0
+  },
+  {
+   "cue": "old2",
+   "file": "old2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 8 (old), layer 2: heard at speeds of about 75 to 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ],
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     13
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "old",
+   "layer": 2,
+   "also": {
+    "when": "Intro scene, frame 524",
+    "volume": 0.225,
+    "loop": true
+   },
+   "seconds": 30.0,
+   "samples": 1323000,
+   "channels": 2,
+   "peak_dbfs": -5.7,
+   "lufs": -16.0
+  },
+  {
+   "cue": "old3",
+   "file": "old3.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.525,
+   "when": "Flight music style 8 (old), layer 3: heard at speeds above about 150",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3203,
+     3204,
+     3205,
+     3776,
+     3891
+    ]
+   },
+   "volume_rule": "changeVolume(speed) crossfades the three layers; start all three on the same sample",
+   "group": "old",
+   "layer": 3,
+   "seconds": 30.0,
+   "samples": 1323000,
+   "channels": 2,
+   "peak_dbfs": -4.9,
+   "lufs": -16.1
+  },
+  {
+   "cue": "basic_theme1",
+   "file": "basic_theme1.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.75,
+   "when": "Main menu, from the title slam or the first click",
+   "scripts": {
+    "scripts/Library/!MainMenu/mainmenu.as": [
+     46,
+     54
+    ]
+   },
+   "seconds": 30.476,
+   "samples": 1344000,
+   "channels": 2,
+   "peak_dbfs": -7.4,
+   "lufs": -17.1
+  },
+  {
+   "cue": "basic_theme2",
+   "file": "basic_theme2.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.75,
+   "when": "Shop (`bgm_shop`; every flight style maps to this shop theme)",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3213,
+     3478
+    ]
+   },
+   "seconds": 36.923,
+   "samples": 1628308,
+   "channels": 2,
+   "peak_dbfs": -4.9,
+   "lufs": -17.0
+  },
+  {
+   "cue": "bonus_shop",
+   "file": "bonus_shop.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 0.75,
+   "when": "Bonus point shop, on channel 0",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     3782
+    ]
+   },
+   "volume_rule": "fades out while a music style is previewed on channel 1",
+   "seconds": 34.286,
+   "samples": 1512000,
+   "channels": 2,
+   "peak_dbfs": -2.3,
+   "lufs": -17.1
+  },
+  {
+   "cue": "victory1",
+   "file": "victory1.ogg",
+   "kind": "music",
+   "loop": false,
+   "volume": 0.75,
+   "when": "Results, day's cash below result_threshold1",
+   "scripts": {
+    "scripts/Library/!Result/results.as": [
+     62
+    ],
+    "scripts/Library/!Result/results_arcade.as": [
+     68
+    ],
+    "scripts/Library/!Result/results_noDes.as": [
+     62
+    ]
+   },
+   "seconds": 16.4,
+   "samples": 723240,
+   "channels": 2,
+   "peak_dbfs": -7.0,
+   "lufs": -17.0
+  },
+  {
+   "cue": "victory2",
+   "file": "victory2.ogg",
+   "kind": "music",
+   "loop": false,
+   "volume": 0.75,
+   "when": "Results, day's cash below result_threshold2",
+   "scripts": {
+    "scripts/Library/!Result/results.as": [
+     65
+    ],
+    "scripts/Library/!Result/results_arcade.as": [
+     71
+    ],
+    "scripts/Library/!Result/results_noDes.as": [
+     65
+    ]
+   },
+   "seconds": 16.745,
+   "samples": 738475,
+   "channels": 2,
+   "peak_dbfs": -5.8,
+   "lufs": -17.0
+  },
+  {
+   "cue": "victory3",
+   "file": "victory3.ogg",
+   "kind": "music",
+   "loop": false,
+   "volume": 0.75,
+   "when": "Results, day's cash at or above result_threshold2",
+   "scripts": {
+    "scripts/Library/!Result/results.as": [
+     68
+    ],
+    "scripts/Library/!Result/results_arcade.as": [
+     74
+    ],
+    "scripts/Library/!Result/results_noDes.as": [
+     68
+    ]
+   },
+   "seconds": 19.891,
+   "samples": 877207,
+   "channels": 2,
+   "peak_dbfs": -8.1,
+   "lufs": -17.1
+  },
+  {
+   "cue": "beep1",
+   "file": "beep1.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pointer enters a game mode button",
+   "scripts": {
+    "scripts/Library/!MainMenu/mainmenu.as": [
+     127,
+     192
+    ]
+   },
+   "seconds": 0.07,
+   "samples": 3087,
+   "channels": 1,
+   "peak_dbfs": -9.0,
+   "punch_db": -21.1
+  },
+  {
+   "cue": "beep2",
+   "file": "beep2.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Menu button released",
+   "scripts": {
+    "scripts/Library/!MainMenu/mainmenu.as": [
+     31,
+     36,
+     90,
+     95,
+     151,
+     157,
+     163,
+     216,
+     222,
+     228,
+     405,
+     410
+    ]
+   },
+   "seconds": 0.61,
+   "samples": 26901,
+   "channels": 1,
+   "peak_dbfs": -12.1,
+   "punch_db": -17.1
+  },
+  {
+   "cue": "cash",
+   "file": "cash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Shop purchase or upgrade",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     2594,
+     2772,
+     2935,
+     3102
+    ]
+   },
+   "seconds": 0.96,
+   "samples": 42336,
+   "channels": 1,
+   "peak_dbfs": -8.8,
+   "punch_db": -14.0
+  },
+  {
+   "cue": "equip",
+   "file": "equip.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Owned item equipped in the shop",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     2780,
+     3110
+    ]
+   },
+   "seconds": 0.322,
+   "samples": 14200,
+   "channels": 1,
+   "peak_dbfs": -5.8,
+   "punch_db": -14.6
+  },
+  {
+   "cue": "pop1",
+   "file": "pop1.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Achievement or medal banner appears",
+   "scripts": {
+    "scripts/Library/!System/!AchievementGet/achievement.as": [
+     8,
+     13
+    ]
+   },
+   "seconds": 1.17,
+   "samples": 51597,
+   "channels": 1,
+   "peak_dbfs": -11.9,
+   "punch_db": -15.2
+  },
+  {
+   "cue": "title_crash",
+   "file": "title_crash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Title slams into place, menu frame 79",
+   "scripts": {
+    "scripts/Library/!MainMenu/mainmenu.as": [
+     415
+    ]
+   },
+   "seconds": 1.61,
+   "samples": 71000,
+   "channels": 1,
+   "peak_dbfs": -6.1,
+   "punch_db": -11.0
+  },
+  {
+   "cue": "LBG_drums",
+   "file": "LBG_drums.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 0.7,
+   "when": "Studio logo, frame 2",
+   "scripts": {
+    "scripts/Library/!LBG - LOGO/LBG_Logo.as": [
+     8
+    ]
+   },
+   "seconds": 6.382,
+   "samples": 281437,
+   "channels": 1,
+   "peak_dbfs": -5.4,
+   "punch_db": -11.8
+  },
+  {
+   "cue": "slide_light_LOOP",
+   "file": "slide_light_LOOP.ogg",
+   "kind": "sfx",
+   "loop": true,
+   "volume": 1,
+   "when": "First tick of the ramp slide; stopped by stopSfx() on takeoff",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     4659
+    ]
+   },
+   "volume_rule": "slideFactor = clamp((slide_vmag - 4 * acceleration) / (25 * acceleration), 0, 1), every tick",
+   "seconds": 3.0,
+   "samples": 132300,
+   "channels": 1,
+   "peak_dbfs": -11.4,
+   "punch_db": -18.2
+  },
+  {
+   "cue": "splash",
+   "file": "splash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Penguin or sleigh hits the sea, waterSplash()",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     7211
+    ]
+   },
+   "seconds": 1.33,
+   "samples": 58653,
+   "channels": 1,
+   "peak_dbfs": -5.7,
+   "punch_db": -11.7
+  },
+  {
+   "cue": "ending1",
+   "file": "ending1.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Classic outro, frame 841",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     65
+    ]
+   },
+   "seconds": 27.514,
+   "samples": 1213380,
+   "channels": 2,
+   "peak_dbfs": -7.0,
+   "lufs": -17.1
+  },
+  {
+   "cue": "planetCrusherDeep",
+   "file": "planetCrusherDeep.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Planet crusher scene, frame 62",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!planetCrusher/planetCrusher.as": [
+     4
+    ]
+   },
+   "seconds": 7.0,
+   "samples": 308700,
+   "channels": 1,
+   "peak_dbfs": -6.4,
+   "punch_db": -13.1
+  },
+  {
+   "cue": "planetCrusherSlow",
+   "file": "planetCrusherSlow.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Planet crusher scene, frame 144",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!planetCrusher/planetCrusher.as": [
+     7
+    ]
+   },
+   "seconds": 6.75,
+   "samples": 297674,
+   "channels": 1,
+   "peak_dbfs": -5.7,
+   "punch_db": -11.6
+  },
+  {
+   "cue": "radioTransmissionStart",
+   "file": "radioTransmissionStart.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Supply drop secret, frame 11",
+   "scripts": {
+    "scripts/Library/!Secrets/!rob64_com.as": [
+     4
+    ]
+   },
+   "volume_rule": "script passes 1.35, capped at full volume",
+   "seconds": 0.86,
+   "samples": 37926,
+   "channels": 1,
+   "peak_dbfs": -14.2,
+   "punch_db": -16.0
+  },
+  {
+   "cue": "rob-LocationComfirmedSendingSupplies",
+   "file": "rob-LocationComfirmedSendingSupplies.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Supply drop secret, frame 42; robot voice",
+   "scripts": {
+    "scripts/Library/!Secrets/!rob64_com.as": [
+     7
+    ]
+   },
+   "seconds": 2.9,
+   "samples": 127891,
+   "channels": 1,
+   "peak_dbfs": -6.3,
+   "punch_db": -13.5
+  },
+  {
+   "cue": "radioTransmissionEnd",
+   "file": "radioTransmissionEnd.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Supply drop secret, frame 142",
+   "scripts": {
+    "scripts/Library/!Secrets/!rob64_com.as": [
+     10
+    ]
+   },
+   "seconds": 0.4,
+   "samples": 17640,
+   "channels": 1,
+   "peak_dbfs": -13.8,
+   "punch_db": -16.0
+  },
+  {
+   "cue": "rise",
+   "file": "rise.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Rise-from-the-snow secret, frame 7; graveside voice",
+   "scripts": {
+    "scripts/Library/!Secrets/!riseFromYourGrave.as": [
+     38
+    ]
+   },
+   "volume_rule": "script passes 1.45, capped at full volume",
+   "seconds": 7.63,
+   "samples": 336483,
+   "channels": 1,
+   "peak_dbfs": -8.3,
+   "punch_db": -12.2
+  },
+  {
+   "cue": "step",
+   "file": "step.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Penguin footstep in the cutscenes",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     24,
+     27,
+     30,
+     33,
+     36,
+     39,
+     42,
+     45,
+     48,
+     51,
+     54,
+     57,
+     60,
+     71,
+     77
+    ],
+    "scripts/Library/!Cutscenes/!StoryIntro.as": [
+     28,
+     31,
+     34,
+     37,
+     40,
+     43,
+     46,
+     49,
+     52,
+     55
+    ],
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     9,
+     12,
+     15,
+     18,
+     21,
+     24,
+     27,
+     30,
+     33,
+     36,
+     39,
+     42,
+     45,
+     94,
+     97,
+     100,
+     103,
+     106,
+     109,
+     112,
+     115,
+     118
+    ],
+    "scripts/Library/!MainMenu/playerintro.as": [
+     4,
+     7
+    ],
+    "scripts/Library/!MainMenu/playerjump.as": [
+     4
+    ]
+   },
+   "seconds": 0.095,
+   "samples": 4189,
+   "channels": 1,
+   "peak_dbfs": -6.1,
+   "punch_db": -18.1
+  },
+  {
+   "cue": "Click",
+   "file": "Click.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Mouse click in the cutscenes",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     13,
+     16
+    ],
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     67
+    ]
+   },
+   "seconds": 0.095,
+   "samples": 4190,
+   "channels": 1,
+   "peak_dbfs": -6.4,
+   "punch_db": -20.2
+  },
+  {
+   "cue": "Keyboard Enter",
+   "file": "Keyboard Enter.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Enter key in the story outro, frame 697",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     64
+    ]
+   },
+   "seconds": 0.423,
+   "samples": 18636,
+   "channels": 1,
+   "peak_dbfs": -5.9,
+   "punch_db": -16.3
+  },
+  {
+   "cue": "INTRO_typing2",
+   "file": "INTRO_typing2.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     10
+    ],
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     22
+    ],
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     10,
+     16
+    ],
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     58
+    ]
+   },
+   "seconds": 1.94,
+   "samples": 85550,
+   "channels": 1,
+   "peak_dbfs": -5.8,
+   "punch_db": -18.7
+  },
+  {
+   "cue": "INTRO_typingShort",
+   "file": "INTRO_typingShort.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     19
+    ],
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     61
+    ]
+   },
+   "seconds": 1.374,
+   "samples": 60587,
+   "channels": 1,
+   "peak_dbfs": -6.2,
+   "punch_db": -18.2
+  },
+  {
+   "cue": "typingLong",
+   "file": "typingLong.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Cutscenes scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     19
+    ]
+   },
+   "seconds": 5.539,
+   "samples": 244254,
+   "channels": 1,
+   "peak_dbfs": -6.0,
+   "punch_db": -18.1
+  },
+  {
+   "cue": "INTRO_wind",
+   "file": "INTRO_wind.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     4
+    ]
+   },
+   "seconds": 9.5,
+   "samples": 418950,
+   "channels": 1,
+   "peak_dbfs": -13.5,
+   "punch_db": -20.2
+  },
+  {
+   "cue": "INTRO_wakeup",
+   "file": "INTRO_wakeup.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     10,
+     23
+    ]
+   },
+   "seconds": 1.04,
+   "samples": 45863,
+   "channels": 1,
+   "peak_dbfs": -8.4,
+   "punch_db": -14.2
+  },
+  {
+   "cue": "INTRO_crashStuff",
+   "file": "INTRO_crashStuff.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     16
+    ]
+   },
+   "seconds": 2.2,
+   "samples": 97019,
+   "channels": 1,
+   "peak_dbfs": -5.2,
+   "punch_db": -11.8
+  },
+  {
+   "cue": "INTRO_shortWhooshHit",
+   "file": "INTRO_shortWhooshHit.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     26
+    ]
+   },
+   "seconds": 1.11,
+   "samples": 48950,
+   "channels": 1,
+   "peak_dbfs": -6.1,
+   "punch_db": -12.1
+  },
+  {
+   "cue": "INTRO_glassBreak",
+   "file": "INTRO_glassBreak.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!INTRO.as": [
+     35
+    ]
+   },
+   "seconds": 2.017,
+   "samples": 88936,
+   "channels": 1,
+   "peak_dbfs": -6.3,
+   "punch_db": -12.1
+  },
+  {
+   "cue": "STORYINTRO_lamp",
+   "file": "STORYINTRO_lamp.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryIntro.as": [
+     4
+    ]
+   },
+   "seconds": 0.68,
+   "samples": 29988,
+   "channels": 1,
+   "peak_dbfs": -6.3,
+   "punch_db": -18.1
+  },
+  {
+   "cue": "STORYINTRO_droppingNotebooks",
+   "file": "STORYINTRO_droppingNotebooks.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryIntro.as": [
+     7
+    ]
+   },
+   "seconds": 0.721,
+   "samples": 31804,
+   "channels": 1,
+   "peak_dbfs": -7.0,
+   "punch_db": -16.0
+  },
+  {
+   "cue": "STORYINTRO_grabbingPencils",
+   "file": "STORYINTRO_grabbingPencils.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryIntro.as": [
+     10
+    ]
+   },
+   "seconds": 0.726,
+   "samples": 32031,
+   "channels": 1,
+   "peak_dbfs": -6.7,
+   "punch_db": -18.1
+  },
+  {
+   "cue": "STORYINTRO_slammingPencils",
+   "file": "STORYINTRO_slammingPencils.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryIntro.as": [
+     13
+    ]
+   },
+   "seconds": 1.01,
+   "samples": 44535,
+   "channels": 1,
+   "peak_dbfs": -6.0,
+   "punch_db": -14.1
+  },
+  {
+   "cue": "STORYINTRO_droppingBooks",
+   "file": "STORYINTRO_droppingBooks.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story intro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryIntro.as": [
+     16,
+     19,
+     22
+    ],
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     48,
+     53
+    ]
+   },
+   "volume_rule": "SFX_MULT is 2.5 for the second drop in the story outro, 1 elsewhere",
+   "seconds": 0.89,
+   "samples": 39263,
+   "channels": 1,
+   "peak_dbfs": -8.4,
+   "punch_db": -16.2
+  },
+  {
+   "cue": "STORYOUTRO_icebergDeath",
+   "file": "STORYOUTRO_icebergDeath.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     4
+    ]
+   },
+   "seconds": 9.0,
+   "samples": 396901,
+   "channels": 1,
+   "peak_dbfs": -6.0,
+   "punch_db": -11.1
+  },
+  {
+   "cue": "STORYOUTRO_dramaticHit",
+   "file": "STORYOUTRO_dramaticHit.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     70
+    ]
+   },
+   "seconds": 4.5,
+   "samples": 198451,
+   "channels": 1,
+   "peak_dbfs": -5.5,
+   "punch_db": -11.5
+  },
+  {
+   "cue": "STORYOUTRO_angry",
+   "file": "STORYOUTRO_angry.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     73
+    ]
+   },
+   "seconds": 2.82,
+   "samples": 124361,
+   "channels": 1,
+   "peak_dbfs": -8.7,
+   "punch_db": -14.1
+  },
+  {
+   "cue": "STORYOUTRO_doorCreak",
+   "file": "STORYOUTRO_doorCreak.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     76
+    ]
+   },
+   "seconds": 3.4,
+   "samples": 149939,
+   "channels": 1,
+   "peak_dbfs": -6.1,
+   "punch_db": -17.7
+  },
+  {
+   "cue": "STORYOUTRO_dragCloth",
+   "file": "STORYOUTRO_dragCloth.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     79
+    ]
+   },
+   "seconds": 1.8,
+   "samples": 79380,
+   "channels": 1,
+   "peak_dbfs": -12.4,
+   "punch_db": -19.1
+  },
+  {
+   "cue": "STORYOUTRO_grabRod",
+   "file": "STORYOUTRO_grabRod.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     82
+    ]
+   },
+   "seconds": 0.805,
+   "samples": 35500,
+   "channels": 1,
+   "peak_dbfs": -6.4,
+   "punch_db": -16.0
+  },
+  {
+   "cue": "STORYOUTRO_lightBeam",
+   "file": "STORYOUTRO_lightBeam.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     85
+    ]
+   },
+   "seconds": 4.125,
+   "samples": 181911,
+   "channels": 1,
+   "peak_dbfs": -9.1,
+   "punch_db": -16.0
+  },
+  {
+   "cue": "chestUnlock",
+   "file": "chestUnlock.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Cutscenes scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     88
+    ]
+   },
+   "seconds": 1.32,
+   "samples": 58212,
+   "channels": 1,
+   "peak_dbfs": -6.0,
+   "punch_db": -16.0
+  },
+  {
+   "cue": "STORYOUTRO_doorBust",
+   "file": "STORYOUTRO_doorBust.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Story outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!StoryOutro.as": [
+     91
+    ]
+   },
+   "seconds": 1.594,
+   "samples": 70316,
+   "channels": 1,
+   "peak_dbfs": -5.8,
+   "punch_db": -11.0
+  },
+  {
+   "cue": "CLASSICOUTRO_wind",
+   "file": "CLASSICOUTRO_wind.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Classic outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     4
+    ]
+   },
+   "seconds": 10.4,
+   "samples": 458640,
+   "channels": 1,
+   "peak_dbfs": -12.2,
+   "punch_db": -20.2
+  },
+  {
+   "cue": "CLASSICOUTRO_birds",
+   "file": "CLASSICOUTRO_birds.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Classic outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     7
+    ]
+   },
+   "seconds": 5.4,
+   "samples": 238140,
+   "channels": 1,
+   "peak_dbfs": -18.6,
+   "punch_db": -20.4
+  },
+  {
+   "cue": "CLASSICOUTRO_doorbell",
+   "file": "CLASSICOUTRO_doorbell.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Classic outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     21
+    ]
+   },
+   "seconds": 2.85,
+   "samples": 125684,
+   "channels": 1,
+   "peak_dbfs": -12.2,
+   "punch_db": -16.0
+  },
+  {
+   "cue": "CLASSICOUTRO_bulletTime",
+   "file": "CLASSICOUTRO_bulletTime.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Classic outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!ClassicOutro.as": [
+     68,
+     74
+    ]
+   },
+   "seconds": 4.0,
+   "samples": 176400,
+   "channels": 1,
+   "peak_dbfs": -6.6,
+   "punch_db": -13.0
+  },
+  {
+   "cue": "PACIFIST_whoosh",
+   "file": "PACIFIST_whoosh.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pacifist outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     4
+    ]
+   },
+   "seconds": 2.2,
+   "samples": 97020,
+   "channels": 1,
+   "peak_dbfs": -7.7,
+   "punch_db": -15.2
+  },
+  {
+   "cue": "PACIFIST_whoosh2",
+   "file": "PACIFIST_whoosh2.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pacifist outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     7
+    ]
+   },
+   "seconds": 1.1,
+   "samples": 48510,
+   "channels": 1,
+   "peak_dbfs": -8.4,
+   "punch_db": -15.2
+  },
+  {
+   "cue": "PACIFIST_flyBy",
+   "file": "PACIFIST_flyBy.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pacifist outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     13
+    ]
+   },
+   "seconds": 2.4,
+   "samples": 105840,
+   "channels": 1,
+   "peak_dbfs": -5.6,
+   "punch_db": -12.1
+  },
+  {
+   "cue": "PACIFIST_borderlandsIntroSound",
+   "file": "PACIFIST_borderlandsIntroSound.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pacifist outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     22
+    ]
+   },
+   "seconds": 3.86,
+   "samples": 170225,
+   "channels": 1,
+   "peak_dbfs": -5.5,
+   "punch_db": -11.3
+  },
+  {
+   "cue": "PACIFIST_whooshNCrash",
+   "file": "PACIFIST_whooshNCrash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pacifist outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     25
+    ]
+   },
+   "seconds": 3.55,
+   "samples": 156554,
+   "channels": 1,
+   "peak_dbfs": -5.9,
+   "punch_db": -11.3
+  },
+  {
+   "cue": "PACIFIST_houseCrash",
+   "file": "PACIFIST_houseCrash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pacifist outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     37
+    ]
+   },
+   "seconds": 5.2,
+   "samples": 229318,
+   "channels": 1,
+   "peak_dbfs": -6.1,
+   "punch_db": -11.2
+  },
+  {
+   "cue": "PACIFIST_nuclear",
+   "file": "PACIFIST_nuclear.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Pacifist outro scene",
+   "scripts": {
+    "scripts/Library/!Cutscenes/!Pacifist.as": [
+     43
+    ]
+   },
+   "seconds": 9.0,
+   "samples": 396900,
+   "channels": 1,
+   "peak_dbfs": -5.5,
+   "punch_db": -10.2
+  },
+  {
+   "cue": "boost_rocket_LOOP",
+   "file": "boost_rocket_LOOP.ogg",
+   "kind": "sfx",
+   "loop": true,
+   "volume": 0.8,
+   "when": "Suggested: while a rocket boost burns",
+   "scripts": {},
+   "extra": true,
+   "seconds": 2.0,
+   "samples": 88200,
+   "channels": 1,
+   "peak_dbfs": -12.7,
+   "punch_db": -17.1
+  },
+  {
+   "cue": "boost_propeller_LOOP",
+   "file": "boost_propeller_LOOP.ogg",
+   "kind": "sfx",
+   "loop": true,
+   "volume": 0.6,
+   "when": "Suggested: while the Propulsor or canned air runs",
+   "scripts": {},
+   "extra": true,
+   "seconds": 2.0,
+   "samples": 88200,
+   "channels": 1,
+   "peak_dbfs": -10.2,
+   "punch_db": -20.1
+  },
+  {
+   "cue": "boom1",
+   "file": "boom1.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: Dyna-MIGHT payload (5) detonates",
+   "scripts": {},
+   "extra": true,
+   "seconds": 2.5,
+   "samples": 110250,
+   "channels": 1,
+   "peak_dbfs": -8.9,
+   "punch_db": -12.2
+  },
+  {
+   "cue": "boom2",
+   "file": "boom2.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: C4 payload (6) detonates",
+   "scripts": {},
+   "extra": true,
+   "seconds": 3.5,
+   "samples": 154350,
+   "channels": 1,
+   "peak_dbfs": -8.6,
+   "punch_db": -11.2
+  },
+  {
+   "cue": "boom3",
+   "file": "boom3.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: Nuclear Warhead payload (7) detonates",
+   "scripts": {},
+   "extra": true,
+   "seconds": 5.5,
+   "samples": 242551,
+   "channels": 1,
+   "peak_dbfs": -6.5,
+   "punch_db": -10.1
+  },
+  {
+   "cue": "crash_snow",
+   "file": "crash_snow.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 0.9,
+   "when": "Suggested: hitting a snowman, snowpile, snow hill or the ground",
+   "scripts": {},
+   "extra": true,
+   "seconds": 0.628,
+   "samples": 27714,
+   "channels": 1,
+   "peak_dbfs": -5.5,
+   "punch_db": -13.4
+  },
+  {
+   "cue": "crash_ice",
+   "file": "crash_ice.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 0.9,
+   "when": "Suggested: hitting the iceberg",
+   "scripts": {},
+   "extra": true,
+   "seconds": 1.925,
+   "samples": 84896,
+   "channels": 1,
+   "peak_dbfs": -6.2,
+   "punch_db": -12.0
+  },
+  {
+   "cue": "crash_wall",
+   "file": "crash_wall.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: The Wall is destroyed",
+   "scripts": {},
+   "extra": true,
+   "seconds": 3.95,
+   "samples": 174194,
+   "channels": 1,
+   "peak_dbfs": -7.2,
+   "punch_db": -11.1
+  }
+ ]
+}
