@@ -9,7 +9,10 @@ use game_core::meta::{
     options::KeyCode as FlashKey,
 };
 
-use super::shop::{Hint, HintText, item_art};
+use super::{
+    shop::{Hint, HintText, item_art},
+    window_is_on_top,
+};
 use crate::kit::prelude::*;
 
 /// A page takes 18 frames to turn.
@@ -45,7 +48,7 @@ struct Flip;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(open)
-        .add_systems(Update, (turn, build).chain());
+        .add_systems(Update, (turn.run_if(window_is_on_top), build).chain());
 }
 
 fn open(
@@ -101,12 +104,7 @@ pub(super) fn keyboard(
     session: Res<Session>,
     mut hint: ResMut<Hint>,
     mut catalogs: Query<(Entity, &mut Catalog)>,
-    modals: Query<(), With<Modal>>,
 ) {
-    // The options may be open on top.
-    if modals.iter().count() != 1 || session.tutorial().is_some() {
-        return;
-    }
     for (entity, mut catalog) in &mut catalogs {
         for key in keys.just_pressed() {
             match key {

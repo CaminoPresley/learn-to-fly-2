@@ -4,21 +4,15 @@ use game_core::meta::options::KeyCode as FlashKey;
 
 use super::{
     art::{Picture, info},
-    input::{Keys, Pointer, ReadInput},
+    input::{Keys, Pointer, ReadInput, read_keys},
     route::Curtain,
     sound::SoundCommands,
     stage::{STAGE, rel},
 };
 
-/// The mouse button (or the hotspot's key) went down and up again on it: `onRelease`.
+/// The mouse button went down and up again on it, or its key went down: `onRelease`.
 #[derive(EntityEvent, Debug)]
 pub struct Clicked {
-    pub entity: Entity,
-}
-
-/// `onPress`
-#[derive(EntityEvent, Debug)]
-pub struct Pressed {
     pub entity: Entity,
 }
 
@@ -36,15 +30,15 @@ pub struct Left {
 
 /// An area that reacts to the mouse. The one with the highest z under the mouse gets it.
 ///
-/// Observe [`Clicked`], [`Pressed`], [`Entered`] and [`Left`] on the entity, or read `over` and
-/// `down`. Hidden entities don't react.
+/// Observe [`Clicked`], [`Entered`] and [`Left`] on the entity, or read `over` and `down`. Hidden entities don't react, and neither does what the curtain still covers.
 #[derive(Component, Clone, Debug)]
 #[require(Transform, Visibility)]
 pub struct Hotspot {
     /// In stage pixels relative to the entity, y down.
     pub rect: Rect,
     pub enabled: bool,
-    /// Pressing this key counts as a click.
+    /// Pressing this key counts as a click, and nobody else gets to see the key. Of several
+    /// hotspots with the same key the one with the highest z gets it.
     pub key: Option<FlashKey>,
     /// Played on release.
     pub sound: Option<&'static str>,
@@ -52,7 +46,6 @@ pub struct Hotspot {
     pub down: bool,
 }
 
-#[allow(dead_code)]
 impl Hotspot {
     pub fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
         Self {
@@ -104,21 +97,21 @@ pub fn button(name: &str) -> (Picture, Hotspot, ButtonFrames) {
 pub struct Modal;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(PreUpdate, react.after(ReadInput))
+    app.add_systems(PreUpdate, react.in_set(ReadInput).after(read_keys))
         .add_systems(PostUpdate, show_state.before(TransformSystems::Propagate));
 }
 
 fn react(
     mut commands: Commands,
     pointer: Res<Pointer>,
-    keys: Res<Keys>,
+    mut keys: ResMut<Keys>,
     curtain: Res<Curtain>,
-    modals: Query<&GlobalTransform, With<Modal>>,
+    modals: Query<&Transform, With<Modal>>,
     mut hotspots: Query<(Entity, &mut Hotspot, &GlobalTransform, &InheritedVisibility)>,
 ) {
     let floor = modals
         .iter()
-        .map(|modal| modal.translation().z)
+        .map(|modal| modal.translation.z)
         .fold(f32::NEG_INFINITY, f32::max);
     let mouse = rel(
         pointer.at.x - STAGE.x / 2.0,
@@ -129,50 +122,71 @@ fn react(
     let live = |hotspot: &Hotspot, transform: &GlobalTransform, visible: &InheritedVisibility| {
         hotspot.enabled && visible.get() && transform.translation().z >= floor && curtain.is_open()
     };
+    let on_top = |best: Option<(f32, Entity)>, z: f32| best.is_none_or(|(best, _)| z >= best);
 
     let mut target: Option<(f32, Entity)> = None;
-    for (entity, hotspot, transform, visible) in &hotspots {
-        let z = transform.translation().z;
-        if !live(hotspot, transform, visible)
-            || !pointer.inside
-            || target.is_some_and(|(best, _)| best > z)
-            || transform.affine().matrix3.determinant().abs() < 1e-9
-        {
-            continue;
+    let mut struck: Vec<Entity> = Vec::new();
+    if pointer.inside && !curtain.covers(pointer.at.x) {
+        for (entity, hotspot, transform, visible) in &hotspots {
+            let z = transform.translation().z;
+            if !live(hotspot, transform, visible)
+                || !on_top(target, z)
+                || transform.affine().matrix3.determinant().abs() < 1e-9
+            {
+                continue;
+            }
+            let local = transform
+                .affine()
+                .inverse()
+                .transform_point3(mouse.with_z(z));
+            if hotspot.rect.contains(Vec2::new(local.x, -local.y)) {
+                target = Some((z, entity));
+            }
         }
-        let local = transform
-            .affine()
-            .inverse()
-            .transform_point3(mouse.with_z(z));
-        if hotspot.rect.contains(Vec2::new(local.x, -local.y)) {
-            target = Some((z, entity));
+    }
+    let pressed: Vec<_> = keys.just_pressed().collect();
+    for key in pressed {
+        let mut best = None;
+        for (entity, hotspot, transform, visible) in &hotspots {
+            let z = transform.translation().z;
+            let middle = hotspot.rect.center();
+            let middle = transform.transform_point(Vec3::new(middle.x, -middle.y, 0.0));
+            if hotspot.key == Some(key)
+                && live(hotspot, transform, visible)
+                && !curtain.covers(middle.x + STAGE.x / 2.0)
+                && on_top(best, z)
+            {
+                best = Some((z, entity));
+            }
+        }
+        if let Some((_, entity)) = best {
+            keys.use_up(key);
+            struck.push(entity);
         }
     }
 
+    // First of all, as what is entered next may show something in the same place.
+    for (entity, mut hotspot, ..) in &mut hotspots {
+        if hotspot.over && target.is_none_or(|(_, hit)| hit != entity) {
+            hotspot.over = false;
+            commands.trigger(Left { entity });
+        }
+    }
     for (entity, mut hotspot, transform, visible) in &mut hotspots {
         let live = live(&hotspot, transform, visible);
         let over = target.is_some_and(|(_, hit)| hit == entity);
-        if hotspot.over != over {
-            hotspot.over = over;
-            if over {
-                commands.trigger(Entered { entity });
-            } else {
-                commands.trigger(Left { entity });
-            }
+        if over && !hotspot.over {
+            hotspot.over = true;
+            commands.trigger(Entered { entity });
         }
-        let struck = live
-            && hotspot
-                .key
-                .is_some_and(|key| keys.just_pressed().any(|pressed| pressed == key));
         if over && pointer.pressed {
             hotspot.down = true;
-            commands.trigger(Pressed { entity });
         }
         let released = hotspot.down && pointer.released;
         if released || (hotspot.down && !live) {
             hotspot.down = false;
         }
-        if (released && over) || struck {
+        if (released && over) || struck.contains(&entity) {
             if let Some(cue) = hotspot.sound {
                 commands.play_sfx(cue);
             }
@@ -195,5 +209,114 @@ fn show_state(
         if picture.frame != frame {
             picture.frame = frame;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kit::stage::at;
+
+    const KEY: FlashKey = FlashKey(13);
+
+    #[derive(Resource, Default)]
+    struct Seen(Vec<(&'static str, Entity)>);
+
+    /// Two hotspots side by side, and what happened to them.
+    fn world() -> (App, [Entity; 2]) {
+        let mut app = App::new();
+        app.init_resource::<Pointer>()
+            .init_resource::<Keys>()
+            .init_resource::<Curtain>()
+            .init_resource::<Seen>()
+            .add_systems(Update, react)
+            .add_observer(|event: On<Entered>, mut seen: ResMut<Seen>| {
+                seen.0.push(("entered", event.entity));
+            })
+            .add_observer(|event: On<Left>, mut seen: ResMut<Seen>| {
+                seen.0.push(("left", event.entity));
+            })
+            .add_observer(|event: On<Clicked>, mut seen: ResMut<Seen>| {
+                seen.0.push(("clicked", event.entity));
+            });
+        let both = [100.0, 200.0].map(|x| {
+            let place = at(x, 50.0, 1.0);
+            app.world_mut()
+                .spawn((
+                    Hotspot::new(0.0, 0.0, 100.0, 100.0).key(KEY),
+                    place,
+                    GlobalTransform::from(place),
+                    InheritedVisibility::VISIBLE,
+                ))
+                .id()
+        });
+        (app, both)
+    }
+
+    fn mouse_at(app: &mut App, x: f32) {
+        *app.world_mut().resource_mut::<Pointer>() = Pointer {
+            at: Vec2::new(x, 80.0),
+            inside: true,
+            ..default()
+        };
+        app.update();
+    }
+
+    /// A hint shown by the next button must not be hidden by the one before.
+    #[test]
+    fn one_is_left_before_the_next_is_entered() {
+        let (mut app, [first, second]) = world();
+        mouse_at(&mut app, 150.0);
+        mouse_at(&mut app, 250.0);
+        mouse_at(&mut app, 150.0);
+        assert_eq!(
+            app.world().resource::<Seen>().0,
+            [
+                ("entered", first),
+                ("left", first),
+                ("entered", second),
+                ("left", second),
+                ("entered", first),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_key_goes_to_the_hotspot_on_top_and_no_further() {
+        let (mut app, [first, second]) = world();
+        let above = at(100.0, 50.0, 2.0);
+        app.world_mut()
+            .entity_mut(first)
+            .insert(GlobalTransform::from(above));
+        app.world_mut().resource_mut::<Keys>().press(KEY);
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().0, [("clicked", first)]);
+        assert_eq!(app.world().resource::<Keys>().struck().count(), 0);
+        // Not under a window.
+        app.world_mut().spawn((Modal, at(0.0, 0.0, 1.5)));
+        app.world_mut().entity_mut(first).despawn();
+        app.world_mut().resource_mut::<Keys>().press(KEY);
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().0.len(), 1);
+        assert!(app.world().get_entity(second).is_ok());
+    }
+
+    #[test]
+    fn nothing_reacts_under_the_curtain() {
+        let (mut app, [_, second]) = world();
+        app.insert_resource(Curtain::at(27.0));
+        // It has gone past the right half only.
+        mouse_at(&mut app, 250.0);
+        app.world_mut().resource_mut::<Keys>().press(KEY);
+        app.update();
+        assert!(app.world().resource::<Seen>().0.is_empty());
+        app.insert_resource(Keys::default())
+            .insert_resource(Curtain::at(32.5));
+        mouse_at(&mut app, 250.0);
+        mouse_at(&mut app, 110.0);
+        assert_eq!(
+            app.world().resource::<Seen>().0,
+            [("entered", second), ("left", second)]
+        );
     }
 }

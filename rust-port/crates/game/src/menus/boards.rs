@@ -2,6 +2,7 @@
 //! (L389-L414, `Library/!Medals/box.as`).
 use game_core::meta::{ChallengeCard, medals::MedalView, options::KeyCode as FlashKey};
 
+use super::is_current;
 use crate::kit::prelude::*;
 
 /// Ticks for the lid of the medal box to open.
@@ -34,7 +35,13 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (
                 show_challenge,
-                (show_medal, open_lid).run_if(in_state(Route::Medals)),
+                (
+                    award.run_if(resource_changed::<Session>).run_if(is_current),
+                    show_medal,
+                    open_lid.run_if(free_to_play),
+                )
+                    .chain()
+                    .run_if(in_state(Route::Medals)),
             ),
         );
 }
@@ -187,6 +194,27 @@ fn medal_art(index: usize) -> Option<&'static str> {
     art::find(&format!("medals/{:02}-", index + 1))
 }
 
+/// A medal that is not earned yet is a shadow.
+fn medal_tint(view: &MedalView) -> Color {
+    if view.earned {
+        Color::WHITE
+    } else {
+        Color::srgba(0.0, 0.0, 0.0, 0.35)
+    }
+}
+
+/// One medal is earned by clicking it, and shows at once (`scripts/Main timeline.as` L98-L103).
+fn award(session: Res<Session>, mut medals: Query<(&mut Medal, &mut Picture)>) {
+    let views = session.medal_box();
+    for (mut medal, mut picture) in &mut medals {
+        let now = views.iter().find(|view| view.index == medal.0.index);
+        if let Some(view) = now.filter(|view| **view != medal.0) {
+            picture.tint = medal_tint(view);
+            medal.0 = view.clone();
+        }
+    }
+}
+
 fn spawn_medals(mut commands: Commands, session: Res<Session>) {
     const NAME: &str = "boards/medals.png";
     let info = art::info(NAME);
@@ -204,12 +232,9 @@ fn spawn_medals(mut commands: Commands, session: Res<Session>) {
             continue;
         };
         let place = cell(index);
-        let picture = Picture::new(name).size(Vec2::splat(50.0));
-        let picture = if view.earned {
-            picture
-        } else {
-            picture.tint(Color::srgba(0.0, 0.0, 0.0, 0.35))
-        };
+        let picture = Picture::new(name)
+            .size(Vec2::splat(50.0))
+            .tint(medal_tint(&view));
         commands
             .spawn((
                 picture,
@@ -260,12 +285,8 @@ fn spawn_medals(mut commands: Commands, session: Res<Session>) {
 fn open_lid(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    curtain: Res<Curtain>,
     mut lids: Query<(Entity, &mut Lid, &mut Transform)>,
 ) {
-    if !curtain.is_open() {
-        return;
-    }
     for (entity, mut lid, mut transform) in &mut lids {
         lid.0 += time.delta_secs().min(0.1) * TICKS_PER_SECOND as f32;
         let part = (lid.0 / LID_TICKS).min(1.0);
@@ -281,7 +302,7 @@ fn show_medal(
     roots: Query<(Entity, &Picture), (With<DespawnOnExit<Route>>, Without<ChildOf>)>,
     medals: Query<(&Medal, &Hotspot)>,
     details: Query<Entity, With<Details>>,
-    mut shown: Local<Option<(Entity, Option<usize>)>>,
+    mut shown: Local<Option<(Entity, Option<MedalView>)>>,
 ) {
     let Some((root, _)) = roots
         .iter()
@@ -293,8 +314,8 @@ fn show_medal(
         .iter()
         .find(|(_, hotspot)| hotspot.over)
         .map(|(medal, _)| &medal.0);
-    let state = Some((root, over.map(|view| view.index)));
-    let first = shown.is_none_or(|(old, _)| old != root);
+    let state = Some((root, over.cloned()));
+    let first = shown.as_ref().is_none_or(|(old, _)| *old != root);
     if *shown == state || (over.is_none() && !first) {
         return;
     }
@@ -331,13 +352,10 @@ fn show_medal(
         write("/progress", &format!("Progress: {}", view.progress));
     }
     if let Some(name) = medal_art(view.index) {
-        let picture = Picture::new(name).size(Vec2::splat(64.0));
         commands.spawn((
-            if view.earned {
-                picture
-            } else {
-                picture.tint(Color::srgba(0.0, 0.0, 0.0, 0.35))
-            },
+            Picture::new(name)
+                .size(Vec2::splat(64.0))
+                .tint(medal_tint(view)),
             rel(42.0, 42.0, 1.0),
             ChildOf(holder),
         ));
@@ -347,12 +365,43 @@ fn show_medal(
 pub(super) fn close_with_escape(
     mut commands: Commands,
     keys: Res<Keys>,
-    modals: Query<(), With<Modal>>,
     boards: Query<Entity, With<ChallengeBoard>>,
 ) {
-    if modals.iter().count() == 1 && keys.just_pressed().any(|key| key == FlashKey(27)) {
+    if keys.just_pressed().any(|key| key == FlashKey(27)) {
         for board in &boards {
             commands.entity(board).despawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dev::{SceneArgs, demo};
+    use game_core::meta::medals::event::ACHIEVEMENT;
+
+    #[test]
+    fn a_medal_earned_in_the_box_shows_at_once() {
+        let mut game = demo(&SceneArgs::default());
+        game.open_medals().unwrap();
+        let mut app = App::new();
+        app.insert_resource(Session(game))
+            .add_systems(Startup, spawn_medals)
+            .add_systems(Update, award);
+        app.update();
+        let look = |app: &mut App| {
+            let world = app.world_mut();
+            let mut medals = world.query::<(&Medal, &Picture)>();
+            let (medal, picture) = medals
+                .iter(world)
+                .find(|(medal, _)| medal.0.index == ACHIEVEMENT)
+                .unwrap();
+            (medal.0.earned, picture.tint == Color::WHITE)
+        };
+        assert_eq!(look(&mut app), (false, false));
+        let mut session = app.world_mut().resource_mut::<Session>();
+        session.click_medal(ACHIEVEMENT).unwrap();
+        app.update();
+        assert_eq!(look(&mut app), (true, true));
     }
 }

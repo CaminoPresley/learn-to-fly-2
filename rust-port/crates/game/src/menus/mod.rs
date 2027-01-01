@@ -30,23 +30,40 @@ impl Plugin for MenusPlugin {
             shop::plugin,
             system::plugin,
         ))
-        .add_systems(Update, slide)
+        .add_systems(Update, uncovered.pipe(slide))
         // One Escape closes one window. All of them have to look before any of them acts, so
         // nothing may apply their commands in between.
         .add_systems(
             PreUpdate,
             (
-                system::open_with_escape,
-                catalog::keyboard,
-                boards::close_with_escape,
-                bonus_shop::close_with_escape,
-                shop::close_with_escape,
+                system::open_with_escape.run_if(free_to_play),
+                catalog::keyboard.run_if(window_is_on_top),
+                boards::close_with_escape.run_if(window_is_on_top),
+                bonus_shop::close_with_escape.run_if(window_is_on_top),
+                shop::close_with_escape.run_if(window_is_on_top),
                 options::close_with_escape,
             )
                 .chain_ignore_deferred()
                 .after(ReadInput),
         );
     }
+}
+
+/// Nothing lies over the windows of the shops: no options, tutorial or transition.
+fn window_is_on_top(attention: Attention) -> bool {
+    attention.is_on(layer::HUD)
+}
+
+/// The rules haven't gone on to another screen. After "clear data" the old one would otherwise show
+/// empty shelves until the transition has covered it.
+fn is_current(session: Res<Session>, route: Res<State<Route>>) -> bool {
+    *route.get() == Route::from(session.screen())
+}
+
+/// Nothing is in motion behind the transition or without focus. Windows and tutorials don't stop
+/// it: some of them explain what is on its way.
+fn uncovered(attention: Attention) -> bool {
+    attention.is_on(f32::INFINITY)
 }
 
 /// Moves an entity to its place, as the windows of the original do. Without animations it is there
@@ -72,12 +89,17 @@ impl Slide {
 }
 
 fn slide(
+    In(uncovered): In<bool>,
     mut commands: Commands,
     time: Res<Time<Real>>,
     session: Res<Session>,
     mut sliding: Query<(Entity, &mut Slide, &mut Transform)>,
 ) {
-    let step = time.delta_secs().min(0.1) * TICKS_PER_SECOND as f32;
+    let step = if uncovered {
+        time.delta_secs().min(0.1) * TICKS_PER_SECOND as f32
+    } else {
+        0.0
+    };
     for (entity, mut slide, mut transform) in &mut sliding {
         slide.age += step;
         let done = !session.options().animations || slide.age >= slide.ticks;

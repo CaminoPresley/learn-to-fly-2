@@ -1,18 +1,20 @@
 //! Pictures from `assets/art`, described by `assets/art/index.json`.
 //!
-//! Files are decoded in the background the first time they are needed and dropped when no screen has
-//! used them for a while: all of them together would take more than a gigabyte.
+//! Files are decoded in the background the first time they are needed. All of them together would take
+//! more than a gigabyte, so those that were not used for the longest time are dropped.
 use bevy::{
     asset::RenderAssetUsages,
-    image::{CompressedImageFormats, ImageSampler, ImageSamplerDescriptor, ImageType},
+    image::{ImageSampler, ImageSamplerDescriptor},
     platform::collections::HashMap,
     prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     sprite::Anchor,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
+use image::{ColorType, DynamicImage, ImageDecoder, ImageResult, codecs::png::PngDecoder};
 use serde::Deserialize;
 use serde_json::Value;
-use std::sync::LazyLock;
+use std::{collections::VecDeque, io::Cursor, sync::LazyLock};
 
 use super::text::TextBox;
 use crate::embedded::ASSETS;
@@ -45,6 +47,26 @@ impl ArtInfo {
         let frame = frame.min(self.frames.saturating_sub(1));
         let corner = Vec2::new((frame % columns) as f32, (frame / columns) as f32) * cell;
         Rect::from_corners(corner, corner + cell)
+    }
+
+    /// Texels per stage pixel.
+    fn density(&self) -> f32 {
+        self.cell(0).width() / self.size.x.max(f32::EPSILON)
+    }
+
+    /// Of the decoded picture with its smaller versions.
+    fn bytes_in_memory(&self) -> usize {
+        let bytes = (self.texels.x * self.texels.y) as usize * 4;
+        if self.has_smaller_versions() {
+            bytes + bytes / 3
+        } else {
+            bytes
+        }
+    }
+
+    /// The largest obstacles have fewer texels than any window has pixels.
+    fn has_smaller_versions(&self) -> bool {
+        self.density() >= 1.0
     }
 
     /// A value of the layout by path, e.g. `value("/speed/pivot")`.
@@ -126,6 +148,11 @@ pub fn info(name: &str) -> &'static ArtInfo {
 pub fn find(prefix: &str) -> Option<&'static str> {
     let mut names = INDEX.keys().filter(|name| name.starts_with(prefix));
     names.next().map(String::as_str)
+}
+
+#[cfg(test)]
+pub fn names() -> impl Iterator<Item = &'static str> {
+    INDEX.keys().map(String::as_str)
 }
 
 /// The bytes of any file under `assets/`.
@@ -235,62 +262,35 @@ impl Picture {
 #[derive(Component, Default)]
 struct SortedAt(Option<f32>);
 
-/// What [`Animate`] does after the last frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)]
-pub enum Play {
-    Loop,
-    /// Stay on the last frame.
-    Once,
-    /// Despawn the entity.
-    Vanish,
-}
-
-/// Plays frames `first..=last` of the entity's [`Picture`].
-#[derive(Component, Clone, Debug)]
-pub struct Animate {
-    pub first: usize,
-    pub last: usize,
-    pub fps: f32,
-    pub play: Play,
-    pub elapsed: f32,
-}
-
-#[allow(dead_code)]
-impl Animate {
-    pub fn new(first: usize, last: usize, fps: f32, play: Play) -> Self {
-        Self {
-            first,
-            last,
-            fps,
-            play,
-            elapsed: 0.0,
-        }
-    }
-
-    /// All frames of a picture, over and over.
-    pub fn looped(name: &str, fps: f32) -> Self {
-        Self::new(0, info(name).frames.saturating_sub(1), fps, Play::Loop)
-    }
-
-    pub fn is_finished(&self) -> bool {
-        self.play != Play::Loop
-            && self.elapsed * self.fps >= (self.last.saturating_sub(self.first) + 1) as f32
-    }
-}
-
 struct Stored {
     handle: Handle<Image>,
+    bytes: usize,
     last_visit: u32,
 }
+
+/// What pictures may take. That is enough for a flight, so that little has to be decoded again for
+/// the next one. What the present screen needs is kept in any case.
+const MOST_BYTES: usize = 200 << 20;
+/// Being decoded or waiting for the GPU at the same time. Each picture is in memory twice then.
+const BYTES_AT_ONCE: usize = 16 << 20;
+/// Handed to the GPU in one frame, so that loading during a flight does not make it stutter.
+const BYTES_PER_FRAME: usize = 24 << 20;
 
 /// The pictures in memory.
 #[derive(Resource, Default)]
 pub struct ArtStore {
     stored: HashMap<&'static str, Stored>,
-    tasks: Vec<(Handle<Image>, Task<Option<Image>>)>,
+    /// To be decoded, the most urgent first.
+    waiting: VecDeque<(&'static ArtInfo, Handle<Image>)>,
+    tasks: Vec<Loading>,
     visit: u32,
     immediate: bool,
+}
+
+struct Loading {
+    info: &'static ArtInfo,
+    handle: Handle<Image>,
+    task: Task<Option<Image>>,
 }
 
 impl ArtStore {
@@ -303,8 +303,18 @@ impl ArtStore {
         }
     }
 
-    /// The texture of a picture. Loads it if needed; nothing is drawn until it is there.
+    /// The texture of a picture. Loads it if needed, before all that was only prefetched; nothing is
+    /// drawn until it is there.
     pub fn texture(&mut self, info: &'static ArtInfo, images: &mut Assets<Image>) -> Handle<Image> {
+        let news = self.waiting.len();
+        let handle = self.request(info, images);
+        if self.waiting.len() > news {
+            self.waiting.rotate_right(1);
+        }
+        handle
+    }
+
+    fn request(&mut self, info: &'static ArtInfo, images: &mut Assets<Image>) -> Handle<Image> {
         let visit = self.visit;
         if let Some(stored) = self.stored.get_mut(info.name.as_str()) {
             stored.last_visit = visit;
@@ -314,14 +324,14 @@ impl ArtStore {
             decode(info).map_or_else(Handle::default, |image| images.add(image))
         } else {
             let handle = images.reserve_handle();
-            let task = AsyncComputeTaskPool::get().spawn(async move { decode(info) });
-            self.tasks.push((handle.clone(), task));
+            self.waiting.push_back((info, handle.clone()));
             handle
         };
         self.stored.insert(
             &info.name,
             Stored {
                 handle: handle.clone(),
+                bytes: info.bytes_in_memory(),
                 last_visit: visit,
             },
         );
@@ -332,38 +342,103 @@ impl ArtStore {
     pub fn prefetch(&mut self, prefixes: &[&str], images: &mut Assets<Image>) {
         for (name, info) in INDEX.iter() {
             if prefixes.iter().any(|prefix| name.starts_with(prefix)) {
-                self.texture(info, images);
+                self.request(info, images);
             }
+        }
+    }
+
+    /// The present screen can do without these, if their place is needed.
+    pub fn release(&mut self, prefixes: &[&str]) {
+        for (name, stored) in &mut self.stored {
+            if prefixes.iter().any(|prefix| name.starts_with(prefix)) {
+                stored.last_visit = 0;
+            }
+        }
+    }
+
+    /// The first screen has no transition to hide behind, so what it shows can't wait its turn.
+    fn hurry(&mut self, info: &ArtInfo, images: &mut Assets<Image>) {
+        if self.visit > 1 {
+            return;
+        }
+        let waiting = self.waiting.iter();
+        if let Some(index) = waiting
+            .map(|(info, _)| &info.name)
+            .position(|n| *n == info.name)
+            && let Some((info, handle)) = self.waiting.remove(index)
+        {
+            insert(images, &handle, decode(info));
+        }
+    }
+
+    fn start_decoding(&mut self) {
+        let mut bytes: usize = (self.tasks.iter())
+            .map(|task| task.info.bytes_in_memory())
+            .sum();
+        while bytes < BYTES_AT_ONCE
+            && let Some((info, handle)) = self.waiting.pop_front()
+        {
+            bytes += info.bytes_in_memory();
+            let task = AsyncComputeTaskPool::get().spawn(async move { decode(info) });
+            self.tasks.push(Loading { info, handle, task });
+        }
+    }
+
+    /// Forgets the oldest pictures until the rest fits.
+    fn make_room(&mut self) {
+        let mut total: usize = self.stored.values().map(|stored| stored.bytes).sum();
+        while total > MOST_BYTES {
+            let spare = self.stored.iter().filter(|(name, stored)| {
+                // Windows can open at any time. The title belongs to the main menu.
+                !(name.starts_with("ui/") && **name != "ui/title.png")
+                    && stored.last_visit < self.visit
+                    && !is_shown(&stored.handle)
+            });
+            let Some((&name, _)) = spare.min_by_key(|(_, stored)| stored.last_visit) else {
+                return;
+            };
+            if let Some(stored) = self.stored.remove(name) {
+                total -= stored.bytes;
+            }
+            self.waiting.retain(|(info, _)| info.name != name);
+            self.tasks.retain(|task| task.info.name != name);
         }
     }
 
     /// Nothing is being decoded.
     pub fn is_ready(&self) -> bool {
-        self.tasks.is_empty()
+        self.pending() == 0
     }
 
     /// How many pictures are still being decoded.
-    #[allow(dead_code)]
     pub fn pending(&self) -> usize {
-        self.tasks.len()
+        self.waiting.len() + self.tasks.len()
     }
 
-    /// Called for every new screen: forgets what the last few didn't need.
+    /// Called for every new screen.
     pub(super) fn next_visit(&mut self) {
-        const KEEP: u32 = 2;
         self.visit += 1;
-        let visit = self.visit;
-        self.stored
-            .retain(|name, stored| name.starts_with("ui/") || stored.last_visit + KEEP >= visit);
+    }
+}
+
+/// Does anything besides the store hold the picture?
+fn is_shown(handle: &Handle<Image>) -> bool {
+    matches!(handle, Handle::Strong(strong) if std::sync::Arc::strong_count(strong) > 1)
+}
+
+fn insert(images: &mut Assets<Image>, handle: &Handle<Image>, image: Option<Image>) {
+    if let Some(image) = image
+        && let Err(error) = images.insert(handle.id(), image)
+    {
+        warn!("a picture was dropped before it was decoded: {error}");
     }
 }
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<ArtStore>()
-        .add_systems(Update, animate)
         .add_systems(
             PostUpdate,
-            (finish_decoding, draw)
+            (draw, make_room, decode_in_background)
                 .chain()
                 .before(TransformSystems::Propagate)
                 .before(bevy::camera::visibility::VisibilitySystems::CalculateBounds),
@@ -385,46 +460,25 @@ fn sort_again(
     }
 }
 
-fn animate(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut players: Query<(Entity, &mut Animate, &mut Picture)>,
-) {
-    for (entity, mut animate, mut picture) in &mut players {
-        let length = animate.last.saturating_sub(animate.first) + 1;
-        let step = (animate.elapsed * animate.fps) as usize;
-        let frame = match animate.play {
-            Play::Loop => step % length,
-            Play::Once => step.min(length - 1),
-            Play::Vanish if step >= length => {
-                commands.entity(entity).despawn();
-                continue;
-            }
-            Play::Vanish => step,
-        };
-        let frame = animate.first + frame;
-        if picture.frame != frame {
-            picture.frame = frame;
+fn decode_in_background(mut store: ResMut<ArtStore>, mut images: ResMut<Assets<Image>>) {
+    let mut bytes = 0;
+    store.tasks.retain_mut(|Loading { handle, task, .. }| {
+        if bytes >= BYTES_PER_FRAME {
+            return true;
         }
-        animate.elapsed += time.delta_secs();
-    }
-}
-
-fn finish_decoding(mut store: ResMut<ArtStore>, mut images: ResMut<Assets<Image>>) {
-    if store.tasks.is_empty() {
-        return;
-    }
-    store.tasks.retain_mut(|(handle, task)| {
         let Some(image) = block_on(poll_once(task)) else {
             return true;
         };
-        if let Some(image) = image
-            && let Err(error) = images.insert(handle.id(), image)
-        {
-            warn!("a picture was dropped before it was decoded: {error}");
-        }
+        let data = image.as_ref().and_then(|image| image.data.as_ref());
+        bytes += data.map_or(0, Vec::len);
+        insert(&mut images, handle, image);
         false
     });
+    store.start_decoding();
+}
+
+fn make_room(mut store: ResMut<ArtStore>) {
+    store.make_room();
 }
 
 fn draw(
@@ -434,53 +488,51 @@ fn draw(
 ) {
     for (picture, mut sprite, mut anchor) in &mut pictures {
         let handle = store.texture(picture.info, &mut images);
+        store.hurry(picture.info, &mut images);
         (*sprite, *anchor) = picture.sprite(handle);
     }
 }
 
 fn decode(info: &'static ArtInfo) -> Option<Image> {
-    let image = Image::from_buffer(
-        info.bytes,
-        ImageType::Extension("png"),
-        CompressedImageFormats::NONE,
-        true,
-        ImageSampler::Descriptor(ImageSamplerDescriptor::linear()),
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    match image {
-        Ok(mut image) => {
-            add_mipmaps(&mut image);
-            Some(image)
-        }
-        Err(error) => {
-            error!("{}: {error}", info.name);
-            None
-        }
-    }
+    let (data, [width, height]) = read_png(info.bytes)
+        .inspect_err(|error| error!("{}: {error}", info.name))
+        .ok()?;
+    Some(prepare(data, width, height, info.has_smaller_versions()))
 }
 
-/// Adds smaller versions, because most pictures are drawn well below their size.
+/// RGBA, with room for smaller versions: pictures can be so large that each copy counts.
+fn read_png(bytes: &[u8]) -> ImageResult<(Vec<u8>, [u32; 2])> {
+    let decoder = PngDecoder::new(Cursor::new(bytes))?;
+    let size: [u32; 2] = decoder.dimensions().into();
+    let length = size[0] as usize * size[1] as usize * 4;
+    let mut data = Vec::with_capacity(length + length / 3 + 64);
+    if decoder.color_type() == ColorType::Rgba8 {
+        data.resize(length, 0);
+        decoder.read_image(&mut data)?;
+    } else {
+        data.extend(DynamicImage::from_decoder(decoder)?.into_rgba8().into_raw());
+    }
+    Ok((data, size))
+}
+
+/// Adds smaller versions, because most pictures are drawn well below their size, and gives clear
+/// texels a colour.
 ///
 /// Colours are averaged by opacity, and clear texels take their neighbours' colour; otherwise the
 /// black in them shows as a dark rim.
-fn add_mipmaps(image: &mut Image) {
-    use bevy::render::render_resource::TextureFormat;
-    let format = image.texture_descriptor.format;
-    let Some(mut data) = image.data.take() else {
-        return;
+fn prepare(mut data: Vec<u8>, width: u32, height: u32, smaller_versions: bool) -> Image {
+    let size = Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
     };
-    if format != TextureFormat::Rgba8UnormSrgb {
-        image.data = Some(data);
-        return;
-    }
-    let (mut width, mut height) = (image.width() as usize, image.height() as usize);
+    let (mut width, mut height) = (width as usize, height as usize);
     fill_rim(&mut data, width, height);
     let mut start = 0;
     let mut levels = 1;
-    while width > 1 || height > 1 {
+    while smaller_versions && (width > 1 || height > 1) {
+        let end = data.len();
         let (next_width, next_height) = ((width / 2).max(1), (height / 2).max(1));
-        let mut level = Vec::with_capacity(next_width * next_height * 4);
-        let source = &data[start..];
         for y in 0..next_height {
             for x in 0..next_width {
                 let mut colour = [0_u32; 3];
@@ -488,7 +540,7 @@ fn add_mipmaps(image: &mut Image) {
                 for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let sx = (x * 2 + dx).min(width - 1);
                     let sy = (y * 2 + dy).min(height - 1);
-                    let texel = &source[(sy * width + sx) * 4..][..4];
+                    let texel = &data[start + (sy * width + sx) * 4..][..4];
                     let weight = u32::from(texel[3]);
                     alpha += weight;
                     for (sum, value) in colour.iter_mut().zip(texel) {
@@ -496,22 +548,27 @@ fn add_mipmaps(image: &mut Image) {
                     }
                 }
                 let half = alpha / 2;
-                level.extend(colour.map(|sum| ((sum + half) / alpha.max(1)) as u8));
-                level.push(((alpha + 2) / 4) as u8);
+                let [red, green, blue] = colour.map(|sum| ((sum + half) / alpha.max(1)) as u8);
+                data.extend([red, green, blue, ((alpha + 2) / 4) as u8]);
             }
         }
-        fill_rim(&mut level, next_width, next_height);
-        start = data.len();
-        data.extend_from_slice(&level);
-        (width, height) = (next_width, next_height);
+        fill_rim(&mut data[end..], next_width, next_height);
+        (width, height, start) = (next_width, next_height, end);
         levels += 1;
     }
+    let mut image = Image::new_uninit(
+        size,
+        TextureDimension::D2,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
     image.data = Some(data);
     image.texture_descriptor.mip_level_count = levels;
     let mut sampler = ImageSamplerDescriptor::linear();
     // Slightly thinned-out strokes look better than a blur between two levels.
     sampler.lod_max_clamp = levels as f32;
     image.sampler = ImageSampler::Descriptor(sampler);
+    image
 }
 
 /// Gives clear texels next to visible ones the colour of those.
@@ -569,18 +626,8 @@ mod tests {
     #[test]
     fn mipmaps_keep_colour_next_to_clear_texels() {
         // One red texel, three clear black ones.
-        let mut image = Image::new(
-            bevy::render::render_resource::Extent3d {
-                width: 2,
-                height: 2,
-                depth_or_array_layers: 1,
-            },
-            bevy::render::render_resource::TextureDimension::D2,
-            [[255, 0, 0, 255], [0; 4], [0; 4], [0; 4]].concat(),
-            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::all(),
-        );
-        add_mipmaps(&mut image);
+        let texels = [[255, 0, 0, 255], [0; 4], [0; 4], [0; 4]].concat();
+        let image = prepare(texels, 2, 2, true);
         assert_eq!(image.texture_descriptor.mip_level_count, 2);
         assert_eq!(&image.data.unwrap()[16..], &[255, 0, 0, 64]);
     }

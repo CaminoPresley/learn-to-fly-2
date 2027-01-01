@@ -14,7 +14,6 @@ pub const STAGE: Vec2 = Vec2::new(640.0, 480.0);
 pub const TICKS_PER_SECOND: f64 = 30.0;
 
 /// z of the things that share the screen. Everything within a screen stays below [`POPUP`](layer::POPUP).
-#[allow(dead_code)]
 pub mod layer {
     /// The world of the flight, up to 100.
     pub const WORLD: f32 = 0.0;
@@ -159,11 +158,11 @@ fn fit(
     }
 }
 
-/// Flash's quality setting smoothed edges; so does multisampling.
+/// Flash's quality setting smoothed edges; so does multisampling. Not every GPU can do 2 samples,
+/// which leaves nothing in between for medium.
 fn apply_quality(session: Res<Session>, mut cameras: Query<&mut Msaa, With<StageCamera>>) {
     let msaa = match session.options().quality {
-        Quality::Low => Msaa::Off,
-        Quality::Medium => Msaa::Sample2,
+        Quality::Low | Quality::Medium => Msaa::Off,
         Quality::High => Msaa::Sample4,
     };
     for mut current in &mut cameras {
@@ -171,14 +170,21 @@ fn apply_quality(session: Res<Session>, mut cameras: Query<&mut Msaa, With<Stage
     }
 }
 
+/// F11, or Enter together with Alt.
+pub(super) fn is_fullscreen_key(key: KeyCode, alt: bool) -> bool {
+    key == KeyCode::F11 || (alt && key == KeyCode::Enter)
+}
+
 fn toggle_fullscreen(
     keys: Res<ButtonInput<KeyCode>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     use bevy::window::{MonitorSelection, WindowMode};
-    let alt_enter = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
-        && keys.just_pressed(KeyCode::Enter);
-    if !(alt_enter || keys.just_pressed(KeyCode::F11)) {
+    let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    if !keys
+        .get_just_pressed()
+        .any(|&key| is_fullscreen_key(key, alt))
+    {
         return;
     }
     for mut window in &mut windows {

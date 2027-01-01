@@ -241,8 +241,11 @@ impl Pool {
             }
         }
         for &entity in self.sprites.iter().skip(count) {
-            if let Ok((.., mut visibility)) = sprites.get_mut(entity) {
-                visibility.set_if_neq(Visibility::Hidden);
+            if let Ok((mut sprite, .., mut visibility)) = sprites.get_mut(entity)
+                && visibility.set_if_neq(Visibility::Hidden)
+            {
+                // It must not keep the picture in memory.
+                sprite.image = Handle::default();
             }
         }
 

@@ -42,7 +42,12 @@ struct Arrow;
 struct Surface;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, (open, turn_page, show).chain());
+    app.add_systems(Update, (open, turn_page.run_if(in_class), show).chain());
+}
+
+/// Nothing keeps the player from a tutorial. The options can lie on top of one, a catalog below.
+fn in_class(attention: Attention) -> bool {
+    attention.is_on(layer::TUTORIAL)
 }
 
 /// Where the arrow points: the tip and its direction in degrees, 0 is to the right.
@@ -70,7 +75,7 @@ fn is_in_flight(tutorial: Tutorial) -> bool {
 fn open(
     mut commands: Commands,
     session: Res<Session>,
-    curtain: Res<Curtain>,
+    attention: Attention,
     lesson: Option<Res<Lesson>>,
 ) {
     let wanted = session.tutorial();
@@ -82,7 +87,7 @@ fn open(
         commands.entity(lesson.root).despawn();
         commands.remove_resource::<Lesson>();
     }
-    let Some(tutorial) = wanted.filter(|_| curtain.is_open()) else {
+    let Some(tutorial) = wanted.filter(|_| attention.is_on(layer::TUTORIAL)) else {
         return;
     };
     let root = commands
@@ -172,19 +177,11 @@ fn turn_page(
     mut session: ResMut<Session>,
     lesson: Option<ResMut<Lesson>>,
     surfaces: Query<&Hotspot, With<Surface>>,
-    modals: Query<&GlobalTransform, With<Modal>>,
 ) {
     const ESCAPE: FlashKey = FlashKey(27);
     let Some(mut lesson) = lesson else {
         return;
     };
-    // The options can lie on top, while a catalog is below.
-    if modals
-        .iter()
-        .any(|modal| modal.translation().z > layer::TUTORIAL)
-    {
-        return;
-    }
     let ticks = (time.delta_secs() * TICKS_PER_SECOND as f32).min(3.0);
     lesson.age += ticks;
     if lesson.age > IN {
@@ -261,5 +258,38 @@ fn show(
         if teacher.frame != frame {
             teacher.frame = frame;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::tests::app, *};
+    use crate::dev::{SceneArgs, demo_save};
+    use game_core::meta::Game;
+
+    /// The rules know the new screen a frame before the transition starts to close.
+    #[test]
+    fn a_tutorial_waits_for_its_screen() {
+        let mut save = demo_save(&SceneArgs::default());
+        save.profile.tutorials_done = Default::default();
+        let mut game = Game::new(save, 7);
+        game.start(false).unwrap();
+        game.end_cutscene().unwrap();
+        game.load_game(1).unwrap();
+        game.close_tutorial();
+        game.ready().unwrap();
+        let mut app = app(game);
+        app.add_systems(Update, open);
+        app.update();
+        app.world_mut().resource_mut::<Session>().launch().unwrap();
+        assert!(app.world().resource::<Session>().tutorial().is_some());
+        app.update();
+        assert!(!app.world().contains_resource::<Lesson>());
+
+        app.world_mut()
+            .resource_mut::<NextState<Route>>()
+            .set(Route::Flight);
+        app.update();
+        assert!(app.world().contains_resource::<Lesson>());
     }
 }

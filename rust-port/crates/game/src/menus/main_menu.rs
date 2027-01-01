@@ -45,7 +45,11 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(Route::MainMenu), spawn)
         .add_systems(
             Update,
-            (skip_intro, land_title, build, look_out)
+            (
+                (skip_intro, land_title).chain().run_if(free_to_play),
+                build,
+                look_out.run_if(free_to_play),
+            )
                 .chain()
                 .run_if(in_state(Route::MainMenu)),
         );
@@ -122,8 +126,8 @@ fn spawn(mut commands: Commands, session: Res<Session>) {
 }
 
 /// Any click finishes the title's entrance.
-fn skip_intro(pointer: Res<Pointer>, curtain: Res<Curtain>, mut menus: Query<&mut Menu>) {
-    if pointer.pressed && curtain.is_open() {
+fn skip_intro(pointer: Res<Pointer>, mut menus: Query<&mut Menu>) {
+    if pointer.pressed {
         for mut menu in &mut menus {
             if !menu.landed {
                 menu.age = SLAM;

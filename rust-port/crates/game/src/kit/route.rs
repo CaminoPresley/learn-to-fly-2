@@ -6,7 +6,7 @@ use super::{
     Session,
     art::{ArtStore, Picture},
     sound::{SfxBoost, SoundCommands},
-    stage::{TICKS_PER_SECOND, at, layer},
+    stage::{STAGE, TICKS_PER_SECOND, at, layer},
 };
 
 /// The screen in front of the player. Follows [`Game::screen`](game_core::meta::Game::screen).
@@ -55,6 +55,8 @@ impl From<Screen> for Route {
 /// `trans.as` covers the stage on frame 18 of 36.
 const COVERED: f32 = 18.0;
 const LENGTH: f32 = 36.0;
+/// Of its picture, in stage pixels.
+const WIDTH: f32 = 960.0;
 
 /// The transition: a wipe that crosses the stage from right to left.
 ///
@@ -88,14 +90,35 @@ impl Curtain {
         self.age.is_none_or(|age| age > COVERED)
     }
 
-    /// The player can use the screen: nothing is about to replace it.
+    /// The player can use the screen: nothing is about to replace it. Part of it may still be
+    /// covered.
     pub fn is_open(&self) -> bool {
         !self.changing && self.is_past_the_middle()
     }
 
-    fn covers(&self) -> bool {
+    /// Is the stage hidden at this x?
+    pub(super) fn covers(&self, x: f32) -> bool {
+        self.age.is_some_and(|age| {
+            let left = left_edge(age);
+            (left..left + WIDTH).contains(&x)
+        })
+    }
+
+    fn covers_all(&self) -> bool {
         self.age == Some(COVERED)
     }
+
+    #[cfg(test)]
+    pub(super) fn at(age: f32) -> Self {
+        Self {
+            age: Some(age),
+            ..default()
+        }
+    }
+}
+
+fn left_edge(age: f32) -> f32 {
+    STAGE.x - (STAGE.x + WIDTH) * age / LENGTH
 }
 
 #[derive(Component)]
@@ -108,7 +131,7 @@ pub(super) fn plugin(app: &mut App) {
             commands.spawn((
                 CurtainPicture,
                 Picture::new("ui/transition.png"),
-                at(640.0, 0.0, layer::CURTAIN),
+                at(STAGE.x, 0.0, layer::CURTAIN),
                 Visibility::Hidden,
             ));
         })
@@ -138,7 +161,7 @@ fn follow(
     let from = *route.get();
     let to = Route::from(screen);
     if session.options().transitions && !is_cut(from, to) {
-        if !curtain.covers() {
+        if !curtain.covers_all() {
             if curtain.is_past_the_middle() {
                 // `fadeTo`
                 commands.stop_sfx();
@@ -194,7 +217,7 @@ fn move_curtain(
     };
     curtain.age = (moved < LENGTH).then_some(moved);
     for (mut transform, mut visibility) in &mut pictures {
-        *transform = at(640.0 - 1600.0 * moved / LENGTH, 0.0, layer::CURTAIN);
+        *transform = at(left_edge(moved), 0.0, layer::CURTAIN);
         visibility.set_if_neq(Visibility::Inherited);
     }
 }

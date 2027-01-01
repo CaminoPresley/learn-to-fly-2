@@ -181,9 +181,13 @@ impl Part<'_> {
     }
 }
 
+pub fn panel_art(flight: &Flight) -> String {
+    format!("hud/panel-{}.png", flight.hud().layout.clamp(1, 12))
+}
+
 fn panel(paint: &mut Paint, view: View, below: f32) {
     let (prev, now) = (view.prev.hud(), view.now.hud());
-    let name = format!("hud/panel-{}.png", now.layout.clamp(1, 12));
+    let name = panel_art(view.now);
     let art = info(&name);
     let at = art.point("/stage").unwrap_or(Vec2::new(0.0, STAGE.y)) + Vec2::Y * below;
     let between = |prev: u32, now: u32| mix(prev.into(), now.into(), view.t);

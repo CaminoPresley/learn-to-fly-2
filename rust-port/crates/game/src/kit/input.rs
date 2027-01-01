@@ -1,23 +1,31 @@
 //! Mouse in stage pixels, keyboard in Flash key codes, and scripted input.
 use bevy::{
+    ecs::system::NonSendMarker,
     input::{
         ButtonState,
         keyboard::{Key, KeyboardFocusLost, KeyboardInput},
     },
-    platform::collections::HashSet,
+    platform::collections::{HashMap, hash_map::Entry},
     prelude::*,
     window::PrimaryWindow,
+    winit::WINIT_WINDOWS,
 };
 use game_core::meta::options::{Control, KeyBindings, KeyCode as FlashKey};
 
-use super::stage::Canvas;
+use super::stage::{Canvas, STAGE, is_fullscreen_key};
 
-/// The mouse.
+/// The window has the keyboard. Without it the flight and everything else that runs by itself
+/// stands still.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Focus(pub bool);
+
+/// The mouse. Away from the stage, as on the black bars beside it, it stays where it was last seen
+/// and presses nothing.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Pointer {
-    /// Position on the stage, y down. Can lie outside of 0..640 and 0..480.
+    /// Position on the stage, y down.
     pub at: Vec2,
-    /// The left button is held.
+    /// The left button is held since it went down on the stage.
     pub down: bool,
     /// It went down in this frame.
     pub pressed: bool,
@@ -25,23 +33,46 @@ pub struct Pointer {
     pub released: bool,
     /// Moved in this frame.
     pub moved: bool,
-    /// The mouse is over the window.
+    /// The mouse is over the stage.
     pub inside: bool,
+}
+
+/// What the left button did in a frame.
+#[derive(Clone, Copy, Debug, Default)]
+struct Button {
+    pressed: bool,
+    released: bool,
+}
+
+impl Pointer {
+    /// The next frame, with the mouse at a stage position or out of the window.
+    fn follow(&mut self, at: Option<Vec2>, button: Button) {
+        let stage = Rect::from_corners(Vec2::ZERO, STAGE);
+        let at = at.filter(|&at| stage.contains(at));
+        let (before, inside) = (self.at, at.is_some());
+        let at = at.unwrap_or(before);
+        let pressed = button.pressed && inside;
+        *self = Self {
+            at,
+            down: (self.down || pressed) && !button.released,
+            pressed,
+            released: button.released,
+            moved: at != before,
+            inside,
+        };
+    }
 }
 
 /// The keyboard, in the key codes the original uses and saves.
 #[derive(Resource, Debug, Default)]
 pub struct Keys {
-    held: HashSet<FlashKey>,
+    /// By place on the keyboard, as what a key means can change while it is down. `None` if the
+    /// game does not get to see it.
+    held: HashMap<KeyCode, Option<FlashKey>>,
     struck: Vec<(FlashKey, bool)>,
 }
 
-#[allow(dead_code)]
 impl Keys {
-    pub fn held(&self, key: FlashKey) -> bool {
-        self.held.contains(&key)
-    }
-
     /// Keys that went down in this frame, without the keyboard's repeats.
     pub fn just_pressed(&self) -> impl Iterator<Item = FlashKey> {
         self.struck
@@ -57,26 +88,66 @@ impl Keys {
 
     /// Is a key for this control held?
     pub fn control_held(&self, keys: &KeyBindings, control: Control) -> bool {
-        self.held.iter().any(|&key| keys.matches(control, key))
+        let mut held = self.held.values().flatten();
+        held.any(|&key| keys.matches(control, key))
     }
 
     /// Did a key for this control go down, repeats included?
     pub fn control_struck(&self, keys: &KeyBindings, control: Control) -> bool {
         self.struck().any(|key| keys.matches(control, key))
     }
+
+    /// Hides a key until it is pressed again. What closed a window must not boost behind it.
+    pub(super) fn use_up(&mut self, key: FlashKey) {
+        self.struck.retain(|&(struck, _)| struck != key);
+        for held in self.held.values_mut() {
+            held.take_if(|held| *held == key);
+        }
+    }
+
+    fn take(&mut self, input: &KeyboardInput) {
+        let code = input.key_code;
+        if input.state == ButtonState::Released {
+            self.held.remove(&code);
+            return;
+        }
+        let alt = [KeyCode::AltLeft, KeyCode::AltRight]
+            .iter()
+            .any(|alt| self.held.contains_key(alt));
+        // Some systems leave out the flag for repeats.
+        let (key, repeat) = match self.held.entry(code) {
+            Entry::Occupied(held) => (*held.get(), true),
+            Entry::Vacant(held) => {
+                let key = flash_key(input).filter(|_| !is_fullscreen_key(code, alt));
+                (*held.insert(key), false)
+            }
+        };
+        self.struck.extend(key.map(|key| (key, repeat)));
+    }
+
+    fn let_go(&mut self) {
+        self.held.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn press(&mut self, key: FlashKey) {
+        self.struck = vec![(key, false)];
+    }
 }
 
-/// Everything that reads [`Keys`] and [`Pointer`] in `PreUpdate` has to run after this set.
+/// Everything that reads [`Keys`] and [`Pointer`] in `PreUpdate` has to run after this set, which
+/// ends with the clicks on hotspots.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ReadInput;
 
 pub(super) fn plugin(app: &mut App) {
-    app.init_resource::<Pointer>()
+    app.insert_resource(Focus(true))
+        .init_resource::<Pointer>()
         .init_resource::<Keys>()
         .add_systems(
             PreUpdate,
             (
-                read_pointer.run_if(not(resource_exists::<Script>)),
+                (read_focus, read_pointer).run_if(not(resource_exists::<Script>)),
                 run_script,
                 read_keys,
             )
@@ -86,6 +157,26 @@ pub(super) fn plugin(app: &mut App) {
         );
 }
 
+fn read_focus(
+    mut focus: ResMut<Focus>,
+    windows: Query<(Entity, &Window), With<PrimaryWindow>>,
+    _main_thread: NonSendMarker,
+) {
+    let has_focus = |entity| {
+        WINIT_WINDOWS.with_borrow(|windows| {
+            // Bevy takes a new window for focused until it hears otherwise, which it never does
+            // about one that opened in the background.
+            windows
+                .get_window(entity)
+                .is_none_or(|window| window.has_focus())
+        })
+    };
+    let focused = windows
+        .iter()
+        .all(|(entity, window)| window.focused && has_focus(entity));
+    focus.set_if_neq(Focus(focused));
+}
+
 fn read_pointer(
     canvas: Res<Canvas>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -93,43 +184,29 @@ fn read_pointer(
     mut pointer: ResMut<Pointer>,
 ) {
     let cursor = windows.single().ok().and_then(Window::cursor_position);
-    // Outside of the window the last position stays, as in Flash.
-    let at = cursor.map_or(pointer.at, |logical| canvas.to_stage(logical));
-    *pointer = Pointer {
-        moved: at != pointer.at,
-        at,
-        down: buttons.pressed(MouseButton::Left),
+    let button = Button {
         pressed: buttons.just_pressed(MouseButton::Left),
         released: buttons.just_released(MouseButton::Left),
-        inside: cursor.is_some(),
     };
+    pointer.follow(cursor.map(|logical| canvas.to_stage(logical)), button);
 }
 
-fn read_keys(
+pub(super) fn read_keys(
     mut keys: ResMut<Keys>,
     mut inputs: MessageReader<KeyboardInput>,
     mut focus_lost: MessageReader<KeyboardFocusLost>,
 ) {
     keys.struck.clear();
     if focus_lost.read().count() > 0 {
-        keys.held.clear();
+        keys.let_go();
     }
     for input in inputs.read() {
-        let Some(key) = flash_key(input) else {
-            continue;
-        };
-        if input.state == ButtonState::Pressed {
-            // Some systems leave out the flag for repeats.
-            let repeat = !keys.held.insert(key);
-            keys.struck.push((key, repeat));
-        } else {
-            keys.held.remove(&key);
-        }
+        keys.take(input);
     }
 }
 
 /// `Key.getCode()`. Letters follow the keyboard layout, everything else the position of the key.
-pub fn flash_key(input: &KeyboardInput) -> Option<FlashKey> {
+fn flash_key(input: &KeyboardInput) -> Option<FlashKey> {
     if let Key::Character(text) = &input.logical_key
         && let [byte] = text.as_bytes()
         && byte.is_ascii_alphabetic()
@@ -265,10 +342,11 @@ fn physical_key(key: KeyCode) -> Option<FlashKey> {
 }
 
 /// Input for screenshots and tests, instead of the real mouse. See [`Script::parse`].
-#[derive(Resource, Debug, Default)]
+#[derive(Resource, Clone, Debug, Default)]
 pub struct Script {
     steps: Vec<(u32, Step)>,
     time: f32,
+    at: Vec2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,11 +356,13 @@ enum Step {
     MouseUp,
     KeyDown(KeyCode),
     KeyUp(KeyCode),
+    Focus(bool),
 }
 
 impl Script {
     /// Reads steps such as `10 move 320 240; 20 click 320 240; 30 down Right; 90 up Right; 95 key
-    /// Space; 100 press; 120 release`. The number is a tick (30 per second) after the start.
+    /// Space; 100 press; 120 release; 130 blur; 140 focus`. The number is a tick (30 per second)
+    /// after the start. Positions beside the stage are on the black bars.
     pub fn parse(source: &str) -> Result<Self, String> {
         let mut steps = Vec::new();
         for part in source.split(';').map(str::trim).filter(|s| !s.is_empty()) {
@@ -315,11 +395,13 @@ impl Script {
                     steps.push((tick, Step::KeyDown(key)));
                     steps.push((tick + 2, Step::KeyUp(key)));
                 }
+                Some("blur") => steps.push((tick, Step::Focus(false))),
+                Some("focus") => steps.push((tick, Step::Focus(true))),
                 _ => return Err(bad()),
             }
         }
         steps.sort_by_key(|&(tick, _)| tick);
-        Ok(Self { steps, time: 0.0 })
+        Ok(Self { steps, ..default() })
     }
 }
 
@@ -334,6 +416,8 @@ fn key_by_name(name: &str) -> Option<KeyCode> {
         "Escape" => KeyCode::Escape,
         "Tab" => KeyCode::Tab,
         "Shift" => KeyCode::ShiftLeft,
+        "Alt" => KeyCode::AltLeft,
+        "F11" => KeyCode::F11,
         "A" => KeyCode::KeyA,
         "D" => KeyCode::KeyD,
         "M" => KeyCode::KeyM,
@@ -346,16 +430,14 @@ fn key_by_name(name: &str) -> Option<KeyCode> {
 fn run_script(
     script: Option<ResMut<Script>>,
     time: Res<Time>,
+    mut focus: ResMut<Focus>,
     mut pointer: ResMut<Pointer>,
     mut keys: MessageWriter<KeyboardInput>,
+    mut focus_lost: MessageWriter<KeyboardFocusLost>,
 ) {
     let Some(mut script) = script else {
         return;
     };
-    pointer.pressed = false;
-    pointer.released = false;
-    pointer.moved = false;
-    pointer.inside = true;
     script.time += time.delta_secs();
     let now = (script.time * 30.0) as u32;
     let mut key_step = |key_code, state| {
@@ -368,28 +450,27 @@ fn run_script(
             window: Entity::PLACEHOLDER,
         });
     };
+    let mut button = Button::default();
     while let Some(&(tick, step)) = script.steps.first() {
         if tick > now {
             break;
         }
         script.steps.remove(0);
         match step {
-            Step::Move(at) => {
-                pointer.moved = pointer.at != at;
-                pointer.at = at;
-            }
-            Step::MouseDown => {
-                pointer.down = true;
-                pointer.pressed = true;
-            }
-            Step::MouseUp => {
-                pointer.down = false;
-                pointer.released = true;
-            }
+            Step::Move(to) => script.at = to,
+            Step::MouseDown => button.pressed = true,
+            Step::MouseUp => button.released = true,
             Step::KeyDown(key) => key_step(key, ButtonState::Pressed),
             Step::KeyUp(key) => key_step(key, ButtonState::Released),
+            Step::Focus(has) => {
+                focus.set_if_neq(Focus(has));
+                if !has {
+                    focus_lost.write(KeyboardFocusLost);
+                }
+            }
         }
     }
+    pointer.follow(Some(script.at), button);
 }
 
 #[cfg(test)]
@@ -421,5 +502,110 @@ mod tests {
             ]
         );
         assert!(Script::parse("10 jump").is_err());
+    }
+
+    fn press(keys: &mut Keys, key_code: KeyCode, text: &str) {
+        send(keys, key_code, text, ButtonState::Pressed);
+    }
+
+    fn release(keys: &mut Keys, key_code: KeyCode, text: &str) {
+        send(keys, key_code, text, ButtonState::Released);
+    }
+
+    fn send(keys: &mut Keys, key_code: KeyCode, text: &str, state: ButtonState) {
+        keys.struck.clear();
+        keys.take(&KeyboardInput {
+            key_code,
+            logical_key: Key::Character(text.into()),
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
+    fn held(keys: &Keys) -> Vec<u16> {
+        let mut held: Vec<_> = keys.held.values().flatten().map(|key| key.0).collect();
+        held.sort_unstable();
+        held
+    }
+
+    #[test]
+    fn a_key_lets_go_of_what_it_pressed() {
+        let mut keys = Keys::default();
+        // The layout changes from QWERTZ to QWERTY while the key is down.
+        press(&mut keys, KeyCode::KeyY, "z");
+        assert_eq!(held(&keys), [90]);
+        press(&mut keys, KeyCode::KeyY, "y");
+        assert_eq!(keys.struck, [(FlashKey(90), true)]);
+        release(&mut keys, KeyCode::KeyY, "y");
+        assert!(held(&keys).is_empty());
+    }
+
+    #[test]
+    fn one_shift_key_stays_down_without_the_other() {
+        let mut keys = Keys::default();
+        press(&mut keys, KeyCode::ShiftLeft, "");
+        press(&mut keys, KeyCode::ShiftRight, "");
+        release(&mut keys, KeyCode::ShiftLeft, "");
+        assert_eq!(held(&keys), [16]);
+        release(&mut keys, KeyCode::ShiftRight, "");
+        assert!(held(&keys).is_empty());
+    }
+
+    #[test]
+    fn the_game_does_not_see_the_keys_for_full_screen() {
+        let mut keys = Keys::default();
+        press(&mut keys, KeyCode::F11, "");
+        assert!(keys.struck.is_empty());
+        press(&mut keys, KeyCode::AltRight, "");
+        press(&mut keys, KeyCode::Enter, "");
+        assert!(keys.struck.is_empty());
+        // Nor the repeats once Alt is up.
+        release(&mut keys, KeyCode::AltRight, "");
+        press(&mut keys, KeyCode::Enter, "");
+        assert!(keys.struck.is_empty());
+        release(&mut keys, KeyCode::Enter, "");
+        press(&mut keys, KeyCode::Enter, "");
+        assert_eq!(keys.struck, [(FlashKey(13), false)]);
+    }
+
+    #[test]
+    fn a_key_that_was_used_up_is_gone_until_the_next_press() {
+        let mut keys = Keys::default();
+        press(&mut keys, KeyCode::Space, "");
+        keys.use_up(FlashKey::SPACE);
+        assert!(keys.struck.is_empty() && held(&keys).is_empty());
+        press(&mut keys, KeyCode::Space, "");
+        assert!(keys.struck.is_empty() && held(&keys).is_empty());
+        release(&mut keys, KeyCode::Space, "");
+        press(&mut keys, KeyCode::Space, "");
+        assert_eq!(held(&keys), [32]);
+    }
+
+    #[test]
+    fn the_black_bars_neither_press_nor_steer() {
+        let down = Button {
+            pressed: true,
+            released: false,
+        };
+        let up = Button {
+            pressed: false,
+            released: true,
+        };
+        let mut pointer = Pointer::default();
+        pointer.follow(Some(Vec2::new(600.0, 100.0)), Button::default());
+        pointer.follow(Some(Vec2::new(700.0, 200.0)), down);
+        assert_eq!(pointer.at, Vec2::new(600.0, 100.0));
+        assert!(!pointer.inside && !pointer.pressed && !pointer.down && !pointer.moved);
+        pointer.follow(Some(Vec2::new(500.0, 200.0)), Button::default());
+        assert!(pointer.inside && !pointer.down);
+        // Held from the stage into the bars, it still lets go.
+        pointer.follow(Some(Vec2::new(500.0, 200.0)), up);
+        pointer.follow(Some(Vec2::new(500.0, 200.0)), down);
+        pointer.follow(Some(Vec2::new(700.0, 200.0)), Button::default());
+        assert!(pointer.down);
+        pointer.follow(None, up);
+        assert!(!pointer.down && pointer.released);
     }
 }

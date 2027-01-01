@@ -7,7 +7,7 @@ use game_core::meta::{
     story::Cutscene,
 };
 
-use super::Slide;
+use super::{Slide, is_current};
 use crate::kit::prelude::*;
 
 const SHOP: &str = "bonus-shop/background.png";
@@ -61,7 +61,9 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(OnEnter(Route::Vhs), spawn_vhs)
         .add_systems(
             Update,
-            (show_tapes, drag_ramp).run_if(in_state(Route::BonusShop)),
+            (show_tapes, drag_ramp)
+                .run_if(in_state(Route::BonusShop))
+                .run_if(is_current),
         );
 }
 
@@ -523,10 +525,9 @@ fn drag_ramp(
 pub(super) fn close_with_escape(
     mut commands: Commands,
     keys: Res<Keys>,
-    modals: Query<(), With<Modal>>,
     tools: Query<Entity, With<RampTool>>,
 ) {
-    if modals.iter().count() == 1 && keys.just_pressed().any(|key| key == FlashKey(27)) {
+    if keys.just_pressed().any(|key| key == FlashKey(27)) {
         for tool in &tools {
             commands.entity(tool).despawn();
         }

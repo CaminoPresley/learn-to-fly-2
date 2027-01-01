@@ -1,6 +1,13 @@
 //! The window and its icon.
 use bevy::{
-    app::PluginGroupBuilder, ecs::system::NonSendMarker, prelude::*, window::WindowResolution,
+    app::PluginGroupBuilder,
+    ecs::system::NonSendMarker,
+    prelude::*,
+    render::{
+        RenderPlugin,
+        settings::{MemoryHints, WgpuSettings},
+    },
+    window::WindowResolution,
     winit::WINIT_WINDOWS,
 };
 use winit::window::Icon;
@@ -17,16 +24,34 @@ pub fn plugins(width: u32, height: u32) -> PluginGroupBuilder {
                 title: "Learn to Fly 2".into(),
                 name: Some(NAME.into()),
                 resolution: WindowResolution::new(width, height),
+                resize_constraints: WindowResizeConstraints {
+                    min_width: 320.0,
+                    min_height: 240.0,
+                    ..default()
+                },
                 ..default()
             }),
             ..default()
         })
+        .set(graphics())
         .add(|app: &mut App| {
             // macOS takes the icon from the app bundle and Wayland from the launcher.
             if !cfg!(target_os = "macos") {
                 app.add_systems(Update, set_icon);
             }
         })
+}
+
+/// Without this, memory on Windows and Linux is claimed in blocks of 128 MB.
+pub fn graphics() -> RenderPlugin {
+    RenderPlugin {
+        render_creation: WgpuSettings {
+            memory_hints: MemoryHints::MemoryUsage,
+            ..default()
+        }
+        .into(),
+        ..default()
+    }
 }
 
 fn set_icon(mut done: Local<bool>, _main_thread: NonSendMarker) {

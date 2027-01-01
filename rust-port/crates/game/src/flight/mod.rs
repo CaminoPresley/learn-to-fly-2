@@ -10,12 +10,12 @@ mod hud;
 mod paint;
 mod rig;
 mod sound;
+mod stock;
 mod view;
 mod world;
 
 pub use demo::fly_day;
 
-use bevy::window::PrimaryWindow;
 use game_core::{
     flight::{ControlMode, Event, Flight, Input, Point, Rng},
     meta::options::{Control, KeyCode as FlashKey},
@@ -23,11 +23,16 @@ use game_core::{
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
-    kit::{input::ReadInput, prelude::*, sound::FlightMusic, sound::Sfx},
+    kit::{
+        input::{Focus, ReadInput},
+        prelude::*,
+        sound::{FlightMusic, Sfx},
+    },
     story::{Overlay, Secret},
 };
 use paint::{Paint, Pool, Sprites, Texts};
 use sound::Loop;
+use stock::Stock;
 use view::{View, vec};
 
 pub struct FlightPlugin;
@@ -38,7 +43,12 @@ impl Plugin for FlightPlugin {
             .add_plugins(demo::plugin)
             .add_systems(OnEnter(Route::Flight), take_off)
             .add_systems(PreUpdate, remember_keys.after(ReadInput))
-            .add_systems(FixedUpdate, tick.run_if(in_state(Route::Flight)))
+            .add_systems(
+                FixedUpdate,
+                (watch, tick, fetch_art)
+                    .chain()
+                    .run_if(in_state(Route::Flight)),
+            )
             .add_systems(Update, draw);
     }
 }
@@ -51,6 +61,7 @@ struct Playback {
     now: Flight,
     /// Time goes on. While it doesn't, `now` is shown.
     running: bool,
+    stock: Stock,
     lip: String,
     extras: hud::Extras,
     /// `flashmc`: its level and the ticks it has been playing.
@@ -73,6 +84,7 @@ impl Playback {
         Self {
             prev: flight.clone(),
             running: false,
+            stock: Stock::default(),
             lip: world::lip_art(&flight),
             now: flight,
             extras: hud::Extras::default(),
@@ -143,7 +155,7 @@ fn take_off(
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(1, |time| time.as_nanos() as u64);
-    let playback = match prepared {
+    let mut playback = match prepared {
         // The first flight of a developer scene.
         Some(prepared) => {
             commands.remove_resource::<demo::Prepared>();
@@ -151,11 +163,9 @@ fn take_off(
         }
         None => Playback::new(Flight::new(session.flight_config(), seed), seed),
     };
-    let mut names = world::art_prefixes(&playback.now, &playback.lip);
-    names.extend(rig::art_prefixes(&playback.now));
-    names.extend(["effects/", "hud/"].map(str::to_owned));
-    let names: Vec<_> = names.iter().map(String::as_str).collect();
-    store.prefetch(&names, &mut images);
+    playback
+        .stock
+        .open(&playback.now, &playback.lip, &mut store, &mut images);
     commands.insert_resource(playback);
 }
 
@@ -180,12 +190,33 @@ fn remember_keys(
         return;
     }
     let options = session.options();
-    // Escape opens the options.
-    struck.any_key |= keys.struck().any(|key| key != FlashKey(27));
+    // Escape opens the options, and Alt is half of a shortcut.
+    const NOT_MEANT: [FlashKey; 2] = [FlashKey(27), FlashKey(18)];
+    struck.any_key |= keys.struck().any(|key| !NOT_MEANT.contains(&key));
     struck.boost |= keys.control_struck(&options.keys, Control::Boost);
     if options.control == ControlMode::Mouse && pointer.pressed {
         // The original also boosted when the menu or mute button was clicked.
         struck.boost |= !hotspots.iter().any(|hotspot| hotspot.over);
+    }
+}
+
+/// Lets time go on or stand still, and follows the options.
+fn watch(
+    mut playback: ResMut<Playback>,
+    attention: Attention,
+    focus: Res<Focus>,
+    session: Res<Session>,
+) {
+    let playback = &mut *playback;
+    let flight = &playback.now;
+    // Once the curtain closes for a cutscene there is no way back.
+    let leaving = flight.fade().is_some() && focus.0;
+    playback.running = flight.result().is_none() && (attention.is_on(layer::WORLD) || leaving);
+
+    let control = session.options().control;
+    if flight.config().control != control {
+        playback.prev.set_control(control);
+        playback.now.set_control(control);
     }
 }
 
@@ -197,19 +228,11 @@ fn tick(
     mut curtain: ResMut<Curtain>,
     keys: Res<Keys>,
     pointer: Res<Pointer>,
-    modals: Query<(), With<Modal>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     mut loops: Query<(Entity, &Loop, &mut Sfx)>,
     mut music: Query<&mut FlightMusic>,
     secrets: Query<(), With<Secret>>,
 ) {
     let playback = &mut *playback;
-    let over = playback.now.result().is_some();
-    // Nobody steers while another window has the focus.
-    let focused = windows.iter().all(|window| window.focused);
-    let free = modals.is_empty() && session.tutorial().is_none() && focused && curtain.is_open();
-    // Once the curtain closes for a cutscene there is no way back.
-    playback.running = !over && (free || playback.now.fade().is_some());
     if !playback.running {
         sound::pause(&mut loops);
         return;
@@ -248,6 +271,23 @@ fn tick(
         }
         playback.running = false;
     }
+}
+
+fn fetch_art(
+    mut playback: ResMut<Playback>,
+    mut store: ResMut<ArtStore>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let playback = &mut *playback;
+    let shift = View {
+        prev: &playback.prev,
+        now: &playback.now,
+        t: 1.0,
+    }
+    .shift();
+    playback
+        .stock
+        .update(&playback.now, &playback.lip, shift, &mut store, &mut images);
 }
 
 /// `flashmc`: peak opacity and length in ticks for each level.
@@ -331,6 +371,7 @@ fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
 
     #[test]
     fn flashes_grow_with_their_level_and_end() {
@@ -339,5 +380,75 @@ mod tests {
         }
         assert_eq!(flash_alpha(1, 10.0), None);
         assert!(flash_alpha(5, 100.0).is_some());
+    }
+
+    /// A flight that has just begun, and its world.
+    fn world() -> World {
+        let game = crate::dev::demo(&crate::dev::SceneArgs::default());
+        let mut session = Session(game);
+        session.ready().unwrap();
+        session.launch().unwrap();
+        let mut world = World::new();
+        world.insert_resource(Playback::new(Flight::new(session.flight_config(), 3), 3));
+        world.insert_resource(session);
+        world.insert_resource(State::new(Route::Flight));
+        world.insert_resource(Focus(true));
+        world.init_resource::<Curtain>();
+        world
+    }
+
+    fn runs(world: &mut World) -> bool {
+        world.run_system_once(watch).unwrap();
+        world.resource::<Playback>().running
+    }
+
+    #[test]
+    fn time_stands_still_without_focus_and_behind_a_window() {
+        let mut world = world();
+        assert!(runs(&mut world));
+        world.insert_resource(Focus(false));
+        assert!(!runs(&mut world));
+        world.insert_resource(Focus(true));
+        let window = world.spawn((Modal, at(0.0, 0.0, layer::OPTIONS))).id();
+        assert!(!runs(&mut world));
+        world.despawn(window);
+        assert!(runs(&mut world));
+        // Nor during a transition.
+        world.resource_mut::<Curtain>().close_early();
+        assert!(!runs(&mut world));
+    }
+
+    #[test]
+    fn a_change_of_controls_counts_at_once() {
+        let mut world = world();
+        for control in [ControlMode::Mouse, ControlMode::Keyboard] {
+            world.resource_mut::<Session>().options_mut().control = control;
+            runs(&mut world);
+            let playback = world.resource::<Playback>();
+            assert_eq!(playback.now.config().control, control);
+            assert_eq!(playback.prev.config().control, control);
+        }
+    }
+
+    /// Space closes a window and is the key for the boost.
+    #[test]
+    fn what_was_typed_for_a_window_does_not_boost() {
+        let mut world = world();
+        world.init_resource::<Pointer>();
+        world.init_resource::<Struck>();
+        let mut keys = Keys::default();
+        keys.press(FlashKey::SPACE);
+        world.insert_resource(keys);
+        let window = world.spawn((Modal, at(0.0, 0.0, layer::OPTIONS))).id();
+        world.run_system_once(remember_keys).unwrap();
+        assert!(!world.resource::<Struck>().boost);
+        world.despawn(window);
+        world.run_system_once(remember_keys).unwrap();
+        assert!(world.resource::<Struck>().boost);
+        // Alt is the first half of Alt+Enter.
+        world.insert_resource(Struck::default());
+        world.resource_mut::<Keys>().press(FlashKey(18));
+        world.run_system_once(remember_keys).unwrap();
+        assert!(!world.resource::<Struck>().any_key);
     }
 }

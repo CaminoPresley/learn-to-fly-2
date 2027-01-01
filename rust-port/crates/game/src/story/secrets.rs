@@ -16,6 +16,8 @@ pub struct Secret {
     kind: Kind,
     /// Frame of the original's timeline.
     frame: f32,
+    /// How much of the next tick has passed. Stays as it is while the flight waits.
+    part: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,8 +43,8 @@ struct Face;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(start)
-        .add_systems(FixedUpdate, advance.run_if(not(modal_open)))
-        .add_systems(Update, show);
+        .add_systems(FixedUpdate, advance.run_if(free_to_play))
+        .add_systems(Update, (interpolate.run_if(free_to_play), show).chain());
 }
 
 fn start(overlay: On<Overlay>, mut commands: Commands) {
@@ -57,6 +59,7 @@ fn start(overlay: On<Overlay>, mut commands: Commands) {
             Secret {
                 kind,
                 frame: FIRST_FRAME,
+                part: 0.0,
             },
             Picture::new(art).alpha(0.0),
             at(0.0, 0.0, layer::RESULTS),
@@ -89,14 +92,19 @@ fn advance(mut commands: Commands, mut secrets: Query<(Entity, &mut Secret)>) {
     }
 }
 
+fn interpolate(clock: Res<Time<Fixed>>, mut secrets: Query<&mut Secret>) {
+    for mut secret in &mut secrets {
+        secret.part = clock.overstep_fraction();
+    }
+}
+
 fn show(
-    clock: Res<Time<Fixed>>,
     mut secrets: Query<(&Secret, &mut Picture, &mut Transform, &Children)>,
     mut speeches: Query<&mut Label, With<Speech>>,
     mut faces: Query<&mut Picture, (With<Face>, Without<Secret>)>,
 ) {
     for (secret, mut picture, mut transform, children) in &mut secrets {
-        let time = secret.frame + clock.overstep_fraction();
+        let time = secret.frame + secret.part;
         let leaving = progress(time, secret.kind.end() - 12.0, 12.0);
         let (alpha, letters) = match secret.kind {
             // One letter every two ticks from the start.
@@ -159,8 +167,49 @@ fn rob_letters(time: f32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) mod tests {
+    use super::{super::tests::*, *};
+    use crate::kit::input::Focus;
+
+    pub fn secret() -> Secret {
+        Secret {
+            kind: Kind::Rise,
+            frame: FIRST_FRAME,
+            part: 0.0,
+        }
+    }
+
+    /// The flight behind a secret stops in the same cases, and both count on their own.
+    #[test]
+    fn a_secret_waits_for_the_player() {
+        let mut app = app(shop());
+        app.add_systems(FixedUpdate, advance.run_if(free_to_play));
+        let entity = app.world_mut().spawn(secret()).id();
+        let passes = |app: &mut App| {
+            let frame = |app: &App| app.world().get::<Secret>(entity).unwrap().frame;
+            let before = frame(app);
+            for _ in 0..10 {
+                app.update();
+            }
+            frame(app) - before
+        };
+        passes(&mut app);
+        assert!(passes(&mut app) >= 9.0);
+
+        app.insert_resource(Focus(false));
+        assert_eq!(passes(&mut app), 0.0);
+        app.insert_resource(Focus(true));
+        assert!(passes(&mut app) >= 9.0);
+
+        let window = app
+            .world_mut()
+            .spawn((Modal, at(0.0, 0.0, layer::OPTIONS)))
+            .id();
+        assert_eq!(passes(&mut app), 0.0);
+        app.world_mut().despawn(window);
+        app.world_mut().resource_mut::<Curtain>().close_early();
+        assert_eq!(passes(&mut app), 0.0);
+    }
 
     #[test]
     fn rob_types_while_he_talks() {

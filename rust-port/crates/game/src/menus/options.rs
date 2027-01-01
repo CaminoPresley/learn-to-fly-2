@@ -7,7 +7,7 @@ use game_core::{
 };
 
 use super::{Slide, labelled};
-use crate::kit::prelude::*;
+use crate::{kit::prelude::*, story::ForgetPopups};
 
 const INK: Color = Color::srgb(0.12, 0.12, 0.13);
 const ESCAPE: FlashKey = FlashKey(27);
@@ -150,6 +150,7 @@ fn build(
                      mut session: ResMut<Session>,
                      windows: Query<Entity, With<Window>>| {
                         session.clear_data();
+                        commands.trigger(ForgetPopups);
                         for window in &windows {
                             commands.entity(window).despawn();
                         }
@@ -170,6 +171,8 @@ fn build(
                         if let Err(refusal) = session.quit_to_menu() {
                             warn!("can't quit to the menu: {refusal}");
                         }
+                        // What the day brought, not what quitting a won game has just paid.
+                        commands.trigger(ForgetPopups);
                         for window in &windows {
                             commands.entity(window).despawn();
                         }

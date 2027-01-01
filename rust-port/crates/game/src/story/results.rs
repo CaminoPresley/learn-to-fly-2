@@ -69,7 +69,7 @@ struct Dim;
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(Route::Results), open).add_systems(
         Update,
-        (go_on, run_clock, slide, fill)
+        ((go_on, run_clock, slide).chain().run_if(free_to_play), fill)
             .chain()
             .run_if(in_state(Route::Results))
             .run_if(resource_exists::<Sheet>),
@@ -302,13 +302,9 @@ fn run_clock(
     mut commands: Commands,
     time: Res<Time>,
     session: Res<Session>,
-    modals: Query<(), With<Modal>>,
     mut sheet: ResMut<Sheet>,
     mut dims: Query<&mut Picture, With<Dim>>,
 ) {
-    if !modals.is_empty() {
-        return;
-    }
     let ticks = time.delta_secs() * TICKS_PER_SECOND as f32;
     sheet.time += ticks;
     if sheet.page == ResultsPage::Challenges {
@@ -374,7 +370,6 @@ fn fill(
     session: Res<Session>,
     mut sheet: ResMut<Sheet>,
     mut commands: Commands,
-    clock: Res<Time>,
     mut live: Query<(
         &mut Live,
         &mut Transform,
@@ -456,7 +451,7 @@ fn fill(
                 };
                 if let Some(mut label) = label {
                     let alpha = if ready {
-                        0.65 + 0.35 * (clock.elapsed_secs() * 4.0).sin()
+                        0.65 + 0.35 * (time * 0.13).sin()
                     } else {
                         0.0
                     };

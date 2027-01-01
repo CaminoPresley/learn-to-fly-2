@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use super::{Session, art::asset, stage::TICKS_PER_SECOND};
+use super::{Session, art::asset, button::Modal, input::Focus, stage::TICKS_PER_SECOND};
 
 #[derive(Deserialize)]
 struct Cue {
@@ -49,17 +49,19 @@ pub struct Silent;
 pub struct SfxBoost(pub f32);
 
 /// A sound effect that is playing. Loops can be controlled through it: change `gain` or `paused`,
-/// or despawn the entity to stop it.
+/// or despawn the entity to stop it. They also pause while a window is open or the game has lost
+/// the focus.
 #[derive(Component, Clone, Debug)]
 pub struct Sfx {
     pub cue: String,
     pub gain: f32,
     pub paused: bool,
     looped: bool,
+    /// Started in this frame.
+    fresh: bool,
     age: f32,
 }
 
-#[allow(dead_code)]
 impl Sfx {
     pub fn new(cue: &str) -> Self {
         Self {
@@ -67,6 +69,7 @@ impl Sfx {
             gain: 1.0,
             paused: false,
             looped: false,
+            fresh: true,
             age: 0.0,
         }
     }
@@ -124,7 +127,6 @@ struct StopSfx;
 struct PlayScreenMusic;
 
 /// What a screen can do with sound. The names are those in `cues.json`.
-#[allow(dead_code)]
 pub trait SoundCommands {
     /// Plays an effect once.
     fn play_sfx(&mut self, cue: &str);
@@ -132,7 +134,8 @@ pub trait SoundCommands {
     fn play_sfx_with(&mut self, cue: &str, gain: f32);
     /// Starts an effect that repeats until the entity is despawned; see [`Sfx`].
     fn loop_sfx(&mut self, cue: &str, gain: f32) -> Entity;
-    /// `stopSfx`
+    /// `stopSfx`. What started in this frame plays on: it is the sound of the click that led to a
+    /// new screen.
     fn stop_sfx(&mut self);
     /// Plays music on channel 0 in place of what plays there.
     fn play_music(&mut self, name: &str, looped: bool);
@@ -219,13 +222,7 @@ fn source(cue: &str) -> Option<AudioSource> {
 
 pub(super) fn plugin(app: &mut App) {
     app.insert_resource(SfxBoost(1.0));
-    app.add_observer(
-        |_: On<StopSfx>, mut commands: Commands, playing: Query<Entity, With<Sfx>>| {
-            for entity in &playing {
-                commands.entity(entity).try_despawn();
-            }
-        },
-    );
+    app.add_observer(stop_sfx).add_systems(First, grow_old);
     if app.world().contains_resource::<Silent>() {
         app.add_systems(
             Last,
@@ -262,6 +259,20 @@ pub(super) fn plugin(app: &mut App) {
             },
         )
         .add_systems(PostUpdate, (mix_sfx, mix_music, mix_flight_music));
+}
+
+fn stop_sfx(_: On<StopSfx>, mut commands: Commands, playing: Query<(Entity, &Sfx)>) {
+    for (entity, sfx) in &playing {
+        if sfx.looped || !sfx.fresh {
+            commands.entity(entity).try_despawn();
+        }
+    }
+}
+
+fn grow_old(mut sounds: Query<&mut Sfx>) {
+    for mut sfx in &mut sounds {
+        sfx.fresh = false;
+    }
 }
 
 fn sfx_volume(session: &Session, boost: f32, sfx: &Sfx) -> Volume {
@@ -306,8 +317,11 @@ fn mix_sfx(
     time: Res<Time<Real>>,
     session: Res<Session>,
     boost: Res<SfxBoost>,
+    focus: Res<Focus>,
+    modals: Query<(), With<Modal>>,
     mut sounds: Query<(Entity, &mut Sfx, Option<&mut AudioSink>)>,
 ) {
+    let on_hold = !focus.0 || !modals.is_empty();
     for (entity, mut sfx, sink) in &mut sounds {
         let Some(mut sink) = sink else {
             // Without an audio device nothing ever finishes.
@@ -318,8 +332,9 @@ fn mix_sfx(
             continue;
         };
         sink.set_volume(sfx_volume(&session, boost.0, &sfx));
-        if sfx.paused != sink.is_paused() {
-            if sfx.paused {
+        let paused = sfx.paused || (sfx.looped && on_hold);
+        if paused != sink.is_paused() {
+            if paused {
                 sink.pause();
             } else {
                 sink.play();
@@ -505,6 +520,7 @@ impl Source for LayersDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use game_core::meta::bonus::MusicPack;
 
     #[test]
@@ -535,5 +551,22 @@ mod tests {
         let mut decoder = Layers { sources, levels }.decoder();
         assert!(decoder.by_ref().take(length).any(|sample| sample != 0.0));
         assert!(decoder.take(length / 2).any(|sample| sample != 0.0));
+    }
+
+    #[test]
+    fn the_click_that_leads_to_a_new_screen_is_heard() {
+        let mut world = World::new();
+        world.add_observer(stop_sfx);
+        world.commands().play_sfx("boom1");
+        world.flush();
+        world.run_system_once(grow_old).unwrap();
+        let mut commands = world.commands();
+        commands.loop_sfx("slide_light_LOOP", 1.0);
+        commands.play_sfx("beep2");
+        commands.stop_sfx();
+        world.flush();
+        let mut left = world.query::<&Sfx>();
+        let left: Vec<_> = left.iter(&world).map(|sfx| sfx.cue.as_str()).collect();
+        assert_eq!(left, ["beep2"]);
     }
 }

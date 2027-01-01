@@ -10,7 +10,9 @@ use game_core::{
     },
 };
 
-use super::{Slide, boards::OpenChallenges, catalog::OpenCatalog, slots};
+use super::{
+    Slide, boards::OpenChallenges, catalog::OpenCatalog, is_current, slots, window_is_on_top,
+};
 use crate::kit::prelude::*;
 
 /// Ticks for the money to count to its new value (`setCash`).
@@ -76,11 +78,12 @@ pub(super) fn plugin(app: &mut App) {
                 hover_upgrades,
                 show_cells,
                 show_boxes,
-                count_money,
+                count_money.run_if(window_is_on_top),
                 show_hint,
             )
                 .chain()
-                .run_if(in_state(Route::Shop).or_else(in_state(Route::ArcadeShop))),
+                .run_if(in_state(Route::Shop).or_else(in_state(Route::ArcadeShop)))
+                .run_if(is_current),
         );
 }
 
@@ -535,10 +538,9 @@ fn right_panel(commands: &mut Commands, root: Entity, arcade: bool) {
 pub(super) fn close_with_escape(
     mut commands: Commands,
     keys: Res<Keys>,
-    modals: Query<(), With<Modal>>,
     windows: Query<Entity, With<SaveWindow>>,
 ) {
-    if modals.iter().count() == 1 && keys.just_pressed().any(|key| key == FlashKey(27)) {
+    if keys.just_pressed().any(|key| key == FlashKey(27)) {
         for window in &windows {
             commands.entity(window).despawn();
         }

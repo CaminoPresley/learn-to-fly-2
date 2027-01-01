@@ -1,4 +1,5 @@
-//! Developer switches, read from the environment. None of them touches the player's save.
+//! Developer switches, read from the environment. With any of them but the last the game plays a demo
+//! save, and the player's own is neither read nor written.
 //!
 //! - `LTF_SCENE=name` or `LTF_SCENE=name:key=value,...` starts at a screen with a demo game. An
 //!   unknown name lists the known ones. The keys that every scene of a [`demo`] game understands are
@@ -9,6 +10,9 @@
 //!   several pictures: `out-60.png` and so on.
 //! - `LTF_SHOT_WINDOW=1` with `LTF_SHOT` takes the picture from the ordinary window instead, in real
 //!   time and with sound. The install tests use it to see that the game opens on each system.
+//! - `LTF_DATA=folder` keeps the save there, also in a run with the other switches.
+//!
+//! What can't be understood ends the game with a message.
 use bevy::{
     app::ScheduleRunnerPlugin,
     camera::{ImageRenderTarget, RenderTarget},
@@ -29,7 +33,7 @@ use game_core::{
         story::Cutscene,
     },
 };
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use crate::kit::{
     Session,
@@ -42,6 +46,95 @@ use crate::kit::{
 
 const SHOT_SIZE: UVec2 = UVec2::new(1280, 960);
 
+/// What the environment asks for.
+#[derive(Debug, Default)]
+pub struct Switches {
+    pub shot: Option<Shot>,
+    scene: Option<(String, SceneArgs)>,
+    script: Option<Script>,
+    folder: Option<PathBuf>,
+    demo: bool,
+}
+
+/// Any of these keeps the game away from the player's save.
+const DEMO: [&str; 5] = [
+    "LTF_SCENE",
+    "LTF_KEYS",
+    "LTF_SHOT",
+    "LTF_SHOT_FRAMES",
+    "LTF_SHOT_WINDOW",
+];
+
+impl Switches {
+    pub fn from_env() -> Result<Self, String> {
+        Self::read(|name| {
+            let value = std::env::var_os(name).filter(|value| !value.is_empty())?;
+            Some(value.to_string_lossy().into_owned())
+        })
+    }
+
+    fn read(var: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let scene = match var("LTF_SCENE") {
+            Some(scene) => {
+                let (name, args) = scene.split_once(':').unwrap_or((&scene, ""));
+                Some((name.to_owned(), SceneArgs::parse(args)?))
+            }
+            None => None,
+        };
+        let shot = match var("LTF_SHOT") {
+            Some(path) => Some(Shot {
+                path,
+                frames: read_frames(&var("LTF_SHOT_FRAMES").unwrap_or("60".into()))?,
+                frame: 0,
+                saved: 0,
+                in_window: var("LTF_SHOT_WINDOW").is_some(),
+            }),
+            None => None,
+        };
+        Ok(Self {
+            shot,
+            scene,
+            script: var("LTF_KEYS")
+                .map(|keys| Script::parse(&keys))
+                .transpose()?,
+            folder: var("LTF_DATA").map(PathBuf::from),
+            demo: DEMO.iter().any(|name| var(name).is_some()),
+        })
+    }
+
+    /// Where this run keeps its save.
+    pub fn storage(&self) -> Storage {
+        match &self.folder {
+            Some(folder) => Storage(Some(folder.clone())),
+            None if self.demo => Storage(None),
+            None => Storage::for_player(),
+        }
+    }
+
+    pub fn scene_name(&self) -> Option<String> {
+        self.scene.as_ref().map(|(name, _)| name.clone())
+    }
+
+    /// Without window, sound and messages.
+    pub fn is_headless(&self) -> bool {
+        self.shot.as_ref().is_some_and(|shot| !shot.in_window)
+    }
+}
+
+fn read_frames(list: &str) -> Result<Vec<u32>, String> {
+    let mut frames = list
+        .split(',')
+        .map(|n| n.trim().parse())
+        .collect::<Result<Vec<u32>, _>>()
+        .map_err(|_| format!("LTF_SHOT_FRAMES: can't read {list:?}"))?;
+    frames.sort_unstable();
+    frames.dedup();
+    if frames[0] == 0 {
+        return Err("LTF_SHOT_FRAMES: the first frame is 1".into());
+    }
+    Ok(frames)
+}
+
 /// A screenshot run.
 #[derive(Resource, Clone, Debug)]
 pub struct Shot {
@@ -50,30 +143,10 @@ pub struct Shot {
     frame: u32,
     saved: usize,
     /// Taken from the player's window instead of a texture.
-    pub in_window: bool,
+    in_window: bool,
 }
 
 impl Shot {
-    pub fn from_env() -> Option<Self> {
-        let path = std::env::var("LTF_SHOT").ok()?;
-        let mut frames: Vec<u32> = std::env::var("LTF_SHOT_FRAMES")
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(|n| n.trim().parse().ok())
-            .collect();
-        if frames.is_empty() {
-            frames.push(60);
-        }
-        frames.sort_unstable();
-        Some(Self {
-            path,
-            frames,
-            frame: 0,
-            saved: 0,
-            in_window: std::env::var_os("LTF_SHOT_WINDOW").is_some(),
-        })
-    }
-
     fn file(&self, frame: u32) -> String {
         match self.path.rsplit_once('.') {
             Some((name, extension)) if self.frames.len() > 1 => {
@@ -89,13 +162,15 @@ impl Shot {
 pub struct SceneArgs(HashMap<String, String>);
 
 impl SceneArgs {
-    fn parse(source: &str) -> Self {
-        let pairs = source.split(',').filter_map(|pair| pair.split_once('='));
-        Self(
-            pairs
-                .map(|(key, value)| (key.trim().to_owned(), value.trim().to_owned()))
-                .collect(),
-        )
+    fn parse(source: &str) -> Result<Self, String> {
+        let parts = source.split(',').filter(|part| !part.trim().is_empty());
+        let pairs = parts.map(|part| {
+            let (key, value) = part
+                .split_once('=')
+                .ok_or_else(|| format!("LTF_SCENE: no value in {part:?}"))?;
+            Ok((key.trim().to_owned(), value.trim().to_owned()))
+        });
+        pairs.collect::<Result<_, _>>().map(Self)
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
@@ -103,7 +178,12 @@ impl SceneArgs {
     }
 
     pub fn number<T: std::str::FromStr>(&self, key: &str) -> Option<T> {
-        self.get(key)?.parse().ok()
+        let text = self.get(key)?;
+        let number = text.parse().ok();
+        if number.is_none() {
+            warn!("LTF_SCENE: {key} can't be {text:?}");
+        }
+        number
     }
 }
 
@@ -128,37 +208,20 @@ impl DevScenes for App {
     }
 }
 
-/// Is this a run that keeps its hands off the player's save?
-pub fn is_demo() -> bool {
-    ["LTF_SCENE", "LTF_SHOT"]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-}
-
-pub struct DevPlugin(pub Option<Shot>);
+pub struct DevPlugin(pub Switches);
 
 impl Plugin for DevPlugin {
     fn build(&self, app: &mut App) {
-        let shot = self.0.is_some();
-        if is_demo() {
-            app.insert_resource(Storage(None))
-                .insert_resource(Session(Game::new(SaveFile::default(), 7)));
+        let switches = &self.0;
+        // A screenshot must not depend on where the real mouse is.
+        let blank = switches.shot.is_some().then(Script::default);
+        if let Some(script) = switches.script.clone().or(blank) {
+            app.insert_resource(script);
         }
-        match std::env::var("LTF_KEYS").map(|keys| Script::parse(&keys)) {
-            Ok(Ok(script)) => {
-                app.insert_resource(script);
-            }
-            Ok(Err(problem)) => panic!("{problem}"),
-            // A screenshot must not depend on where the real mouse is.
-            Err(_) if shot => {
-                app.init_resource::<Script>();
-            }
-            Err(_) => {}
-        }
-        if let Some(shot) = &self.0 {
+        if let Some(shot) = &switches.shot {
             app.insert_resource(shot.clone()).add_systems(Last, shoot);
         }
-        if self.0.as_ref().is_some_and(|shot| !shot.in_window) {
+        if switches.is_headless() {
             let target =
                 app.world_mut()
                     .resource_mut::<Assets<Image>>()
@@ -183,7 +246,14 @@ impl Plugin for DevPlugin {
                 });
         }
         add_scenes(app);
-        app.add_systems(PreStartup, start_scene);
+        if let Some((name, args)) = switches.scene.clone() {
+            app.add_systems(PreStartup, move |world: &mut World| {
+                let scenes = &world.resource::<Scenes>().0;
+                if let Some(&(_, start)) = scenes.iter().find(|(known, _)| *known == name) {
+                    start(world, &args);
+                }
+            });
+        }
     }
 }
 
@@ -211,21 +281,17 @@ fn shoot(
         );
 }
 
-fn start_scene(world: &mut World) {
-    let Ok(scene) = std::env::var("LTF_SCENE") else {
-        return;
-    };
-    let (name, args) = scene.split_once(':').unwrap_or((&scene, ""));
-    let scenes = world.get_resource_or_init::<Scenes>();
-    let Some(&(_, start)) = scenes.0.iter().find(|(known, _)| *known == name) else {
-        let mut known: Vec<_> = scenes.0.iter().map(|&(name, _)| name).collect();
-        known.sort_unstable();
-        panic!(
-            "LTF_SCENE: no scene {name:?}; there are {}",
-            known.join(", ")
-        );
-    };
-    start(world, &SceneArgs::parse(args));
+/// Is there a scene of this name? The plugins bring them, so call it with all of those in place.
+pub fn check_scene(app: &App, name: &str) -> Result<(), String> {
+    let mut known: Vec<_> = (app.world().resource::<Scenes>().0.iter())
+        .map(|&(name, _)| name)
+        .collect();
+    if known.contains(&name) {
+        return Ok(());
+    }
+    known.sort_unstable();
+    let known = known.join(", ");
+    Err(format!("LTF_SCENE: no scene {name:?}; there are {known}"))
 }
 
 /// A game in the shop, some days in.
@@ -402,4 +468,41 @@ fn add_scenes(app: &mut App) {
         ));
         set(world, game);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(vars: &[(&str, &str)]) -> Result<Switches, String> {
+        Switches::read(|name| {
+            let found = vars.iter().find(|(known, _)| *known == name);
+            found.map(|(_, value)| (*value).to_owned())
+        })
+    }
+
+    #[test]
+    fn every_switch_keeps_away_from_the_players_save() {
+        for (name, value) in DEMO.into_iter().zip(["shop", "5 key A", "x.png", "3", "1"]) {
+            let switches = read(&[(name, value)]).unwrap();
+            assert_eq!(switches.storage().0, None, "{name}");
+        }
+        assert_eq!(read(&[]).unwrap().storage().0, Storage::for_player().0);
+        let own = read(&[("LTF_KEYS", "5 key A"), ("LTF_DATA", "here")]).unwrap();
+        assert_eq!(own.storage().0, Some(PathBuf::from("here")));
+    }
+
+    #[test]
+    fn nonsense_gives_a_message() {
+        for (name, value) in [
+            ("LTF_KEYS", "soon click"),
+            ("LTF_KEYS", "5 key Nothing"),
+            ("LTF_SCENE", "shop:day"),
+            ("LTF_SHOT_FRAMES", "60,x"),
+            ("LTF_SHOT_FRAMES", "0"),
+        ] {
+            let problem = read(&[("LTF_SHOT", "x.png"), (name, value)]).unwrap_err();
+            assert!(problem.starts_with(name), "{problem}");
+        }
+    }
 }

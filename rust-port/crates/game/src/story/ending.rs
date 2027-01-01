@@ -57,7 +57,11 @@ struct Confetti(u32);
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(Route::Ending), open).add_systems(
         Update,
-        (go_on, run_clock, show, let_it_rain)
+        (
+            (go_on, run_clock).chain().run_if(free_to_play),
+            show,
+            let_it_rain,
+        )
             .chain()
             .run_if(in_state(Route::Ending))
             .run_if(resource_exists::<Show>),
@@ -219,16 +223,11 @@ fn go_on(
 fn run_clock(
     mut commands: Commands,
     time: Res<Time>,
-    modals: Query<(), With<Modal>>,
-    curtain: Res<Curtain>,
     mut session: ResMut<Session>,
     mut show: ResMut<Show>,
 ) {
     let ticks = time.delta_secs() * TICKS_PER_SECOND as f32;
     show.age += ticks;
-    if !modals.is_empty() || !curtain.is_open() {
-        return;
-    }
     let (step, before) = (show.step, show.time);
     show.time += ticks;
     let passes = |tick: f32| before < tick && show.time >= tick;

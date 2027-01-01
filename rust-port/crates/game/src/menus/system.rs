@@ -86,16 +86,9 @@ fn fade(
 }
 
 /// Escape opens the options; the window itself handles the key while it is open.
-pub(super) fn open_with_escape(
-    mut commands: Commands,
-    keys: Res<Keys>,
-    route: Res<State<Route>>,
-    curtain: Res<Curtain>,
-    modals: Query<(), With<Modal>>,
-) {
+pub(super) fn open_with_escape(mut commands: Commands, keys: Res<Keys>, route: Res<State<Route>>) {
     let escape = keys.just_pressed().any(|key| key == FlashKey(27));
-    let busy = !modals.is_empty() || !curtain.is_open();
-    if escape && !busy && !matches!(route.get(), Route::Boot | Route::Loading | Route::Cutscene) {
+    if escape && !matches!(route.get(), Route::Boot | Route::Loading | Route::Cutscene) {
         commands.trigger(OpenOptions);
     }
 }

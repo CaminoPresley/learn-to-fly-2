@@ -104,7 +104,6 @@ pub struct Label {
     pub line_height: f32,
 }
 
-#[allow(dead_code)]
 impl Label {
     pub fn new(text: impl Into<String>) -> Self {
         Self {

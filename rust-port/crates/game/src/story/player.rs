@@ -34,6 +34,8 @@ pub(super) struct Movie {
     frame: u32,
     /// Ticks shown so far. The Pacifist movie leaves out frames, all others don't.
     elapsed: u32,
+    /// How much of the next tick has passed. Stays as it is while the movie waits.
+    part: f32,
     /// `None` for the Planet Crusher.
     scene: Option<Cutscene>,
     nuke: bool,
@@ -78,14 +80,24 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             FixedUpdate,
             advance
-                .run_if(not(modal_open))
+                .run_if(free_to_play)
                 .run_if(any_with_component::<Movie>),
         )
         .add_systems(
             Update,
-            (skip, show_skip_sign).run_if(in_state(Route::Cutscene)),
+            (free_to_play.pipe(skip), show_skip_sign.run_if(free_to_play))
+                .run_if(in_state(Route::Cutscene)),
         )
-        .add_systems(Update, (set_up_shot, show, show_text).chain());
+        .add_systems(
+            Update,
+            (
+                set_up_shot,
+                interpolate.run_if(free_to_play),
+                show,
+                show_text,
+            )
+                .chain(),
+        );
 }
 
 fn start_cutscene(
@@ -141,6 +153,7 @@ impl Movie {
             board,
             frame: 0,
             elapsed: 0,
+            part: 0.0,
             scene: None,
             nuke: false,
             shot: None,
@@ -189,6 +202,15 @@ impl Movie {
                 .scene
                 .map_or(self.board.end, |scene| scene.ticks(self.nuke))
     }
+
+    /// The time to draw, between two ticks.
+    fn time(&self) -> f32 {
+        if self.frame == 0 || self.is_over() {
+            self.frame as f32
+        } else {
+            self.frame as f32 + self.part
+        }
+    }
 }
 
 fn advance(
@@ -199,12 +221,11 @@ fn advance(
     mut boost: ResMut<SfxBoost>,
     mut movies: Query<(Entity, &mut Movie)>,
 ) {
-    // Starting late is better than starting with holes.
-    if !store.is_ready() {
-        return;
-    }
     for (entity, mut movie) in &mut movies {
-        if movie.is_over() {
+        // A cutscene rather starts late than with holes. The Planet Crusher can't wait, as the
+        // flight behind it counts on its own when to go on.
+        let loading = movie.scene.is_some() && !store.is_ready();
+        if loading || movie.is_over() {
             continue;
         }
         movie.elapsed += 1;
@@ -242,20 +263,18 @@ fn advance(
 
 /// A click or the space bar as in the original, and Escape, which has no other use here.
 fn skip(
+    In(free): In<bool>,
     go_on: GoOn,
     mut session: ResMut<Session>,
     movies: Query<&Movie>,
-    mut had_window: Local<bool>,
+    mut was_free: Local<bool>,
 ) {
     const ESCAPE: FlashKey = FlashKey(27);
-    let has_window = !go_on.modals.is_empty();
     // The Escape that closes the options is not meant for the movie.
-    let escape = !has_window
-        && !*had_window
-        && go_on.curtain.is_open()
+    let escape = std::mem::replace(&mut *was_free, free)
         && go_on.keys.just_pressed().any(|key| key == ESCAPE);
-    *had_window = has_window;
-    if (escape || go_on.asked())
+    if free
+        && (escape || go_on.asked())
         && let Some(movie) = movies.iter().next()
     {
         session.skip_cutscene(movie.elapsed);
@@ -433,8 +452,13 @@ fn wrap(text: &str, limit: usize) -> Vec<String> {
 
 type Set<'w, 's, T, F> = Query<'w, 's, T, F>;
 
+fn interpolate(clock: Res<Time<Fixed>>, mut movies: Query<&mut Movie>) {
+    for mut movie in &mut movies {
+        movie.part = clock.overstep_fraction().min(0.999);
+    }
+}
+
 fn show(
-    clock: Res<Time<Fixed>>,
     movies: Query<&Movie>,
     mut cameras: Set<&mut Transform, (Without<Cast>, Without<FadeCover>)>,
     mut cast: Set<
@@ -455,7 +479,7 @@ fn show(
         let Some(index) = movie.shot else {
             continue;
         };
-        let time = time_of(movie, &clock);
+        let time = movie.time();
         let shot = &movie.board.shots[index];
         let (_, next) = movie.board.shot_at(movie.frame as f32);
 
@@ -530,15 +554,6 @@ fn show(
     }
 }
 
-/// The time to draw, between two ticks.
-fn time_of(movie: &Movie, clock: &Time<Fixed>) -> f32 {
-    if movie.frame == 0 || movie.is_over() {
-        movie.frame as f32
-    } else {
-        movie.frame as f32 + clock.overstep_fraction().min(0.999)
-    }
-}
-
 /// The colour over the picture: out of black or white, and into black before the next shot.
 fn cover(board: &Board, index: usize, next: u32, time: f32) -> Color {
     let shot = &board.shots[index];
@@ -559,7 +574,6 @@ fn cover(board: &Board, index: usize, next: u32, time: f32) -> Color {
 }
 
 fn show_text(
-    clock: Res<Time<Fixed>>,
     movies: Query<&Movie>,
     mut bars: Query<&mut Picture, With<CaptionBar>>,
     mut lines: Query<(&CaptionLine, &mut Label), Without<Slot>>,
@@ -569,7 +583,7 @@ fn show_text(
         let Some(index) = movie.shot else {
             continue;
         };
-        let time = time_of(movie, &clock);
+        let time = movie.time();
         let shot = &movie.board.shots[index];
         if let Some(caption) = shot.caption {
             let letters = caption.letters(time);

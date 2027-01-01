@@ -107,9 +107,12 @@ fn altitude(view: View) -> f32 {
     )
 }
 
+/// The sky begins to turn black at this altitude, in feet.
+pub const SPACE_FROM: f32 = 500.0;
+
 /// 0 where the sky is blue, 1 where it is black.
 fn spaceness(view: View) -> f32 {
-    ((altitude(view) - 500.0) / 500.0).clamp(0.0, 1.0)
+    ((altitude(view) - SPACE_FROM) / 500.0).clamp(0.0, 1.0)
 }
 
 fn clouds(paint: &mut Paint, view: View) {
@@ -357,7 +360,7 @@ fn ramp(paint: &mut Paint, view: View, lip: &str) {
 }
 
 /// Files of the five obstacles, also in the order of `obstacle1` to `obstacle5`.
-const OBSTACLES: [&str; 5] = ["snowman", "snowpile", "snow-hill", "iceberg", "the-wall"];
+pub const OBSTACLES: [&str; 5] = ["snowman", "snowpile", "snow-hill", "iceberg", "the-wall"];
 
 fn obstacles(paint: &mut Paint, view: View) {
     paint.layer(depth::OBSTACLES);
@@ -478,24 +481,4 @@ fn effects(paint: &mut Paint, view: View) {
             .turn(mix_degrees(prev.rotation, effect.rotation, t))
             .alpha(mix(prev.alpha, effect.alpha, t));
     }
-}
-
-/// The art a flight needs, so that it is there when the curtain opens.
-pub fn art_prefixes(flight: &Flight, lip: &str) -> Vec<String> {
-    let mut names: Vec<String> = [
-        "sky/",
-        "clouds/",
-        "ground/",
-        "sea/",
-        "ramps/slab",
-        "ramps/cliff",
-        "ramps/ice",
-    ]
-    .map(str::to_owned)
-    .into();
-    names.extend([curve_art(flight), lip.to_owned()]);
-    if !flight.obstacles().is_empty() {
-        names.push("obstacles/".to_owned());
-    }
-    names
 }

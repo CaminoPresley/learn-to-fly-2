@@ -5,7 +5,7 @@
 use game_core::meta::Popup;
 use std::collections::VecDeque;
 
-use super::{Secret, overshoot, player::Movie, progress};
+use super::{ForgetPopups, Secret, overshoot, player::Movie, progress};
 use crate::kit::prelude::*;
 
 /// Ticks a banner lives: the 136 frames of `achievement.as`.
@@ -57,16 +57,41 @@ enum NoteText {
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.init_resource::<Waiting>().add_systems(
-        Update,
-        (collect, move_banners, turn_halos, move_note).chain(),
-    );
+    app.init_resource::<Waiting>()
+        .add_observer(forget)
+        .add_systems(
+            Update,
+            (
+                in_view.pipe(collect),
+                (move_banners, turn_halos, move_note)
+                    .chain()
+                    .run_if(in_view),
+            )
+                .chain(),
+        );
+}
+
+/// The player would see a banner: no transition, tutorial or options window covers it.
+fn in_view(attention: Attention) -> bool {
+    attention.is_on(layer::POPUP)
+}
+
+fn forget(
+    _: On<ForgetPopups>,
+    mut commands: Commands,
+    mut waiting: ResMut<Waiting>,
+    shown: Query<Entity, Or<(With<Banner>, With<Note>)>>,
+) {
+    *waiting = Waiting::default();
+    for entity in &shown {
+        commands.entity(entity).despawn();
+    }
 }
 
 fn collect(
+    In(in_view): In<bool>,
     mut commands: Commands,
     time: Res<Time<Real>>,
-    curtain: Res<Curtain>,
     mut session: ResMut<Session>,
     mut waiting: ResMut<Waiting>,
     mut banners: Query<&mut Banner>,
@@ -76,11 +101,12 @@ fn collect(
     waiting
         .queue
         .extend(session.bypass_change_detection().take_popups());
+    // They would cover what the secrets have to say.
+    if !in_view || !films.is_empty() {
+        return;
+    }
     waiting.pause -= ticks(&time);
-    // Behind the transition or a tutorial nobody would see them come, and they would cover what the
-    // secrets have to say.
-    let busy = !curtain.is_open() || session.tutorial().is_some() || !films.is_empty();
-    if waiting.pause > 0.0 || busy {
+    if waiting.pause > 0.0 {
         return;
     }
     let Some(popup) = waiting.queue.pop_front() else {
@@ -322,5 +348,44 @@ fn move_note(
                 NoteText::Gain => Label::set(&mut label, format!("{:+}", note.to - note.start)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::tests::*, *};
+    use game_core::meta::medals::event::ACHIEVEMENT;
+
+    fn count<T: Component>(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world.query::<&T>().iter(world).count()
+    }
+
+    #[test]
+    fn banners_wait_behind_a_window_and_end_with_the_game() {
+        let mut game = shop();
+        game.open_medals().unwrap();
+        game.click_medal(ACHIEVEMENT).unwrap();
+        let mut app = app(game);
+        plugin(&mut app);
+        let window = app
+            .world_mut()
+            .spawn((Modal, at(0.0, 0.0, layer::OPTIONS)))
+            .id();
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(count::<Banner>(&mut app), 0);
+        let waiting = app.world().resource::<Waiting>().queue.len();
+        assert_eq!(waiting, 2);
+
+        app.world_mut().despawn(window);
+        app.update();
+        assert_eq!(count::<Banner>(&mut app) + count::<Note>(&mut app), 1);
+
+        app.world_mut().trigger(ForgetPopups);
+        app.update();
+        assert_eq!(count::<Banner>(&mut app) + count::<Note>(&mut app), 0);
+        assert!(app.world().resource::<Waiting>().queue.is_empty());
     }
 }

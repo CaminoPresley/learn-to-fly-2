@@ -8,7 +8,7 @@ use std::{
     fs, io,
     io::Write,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use super::{
@@ -28,21 +28,18 @@ pub struct Storage(pub Option<PathBuf>);
 
 impl Storage {
     /// The data folder of the current user, e.g. `~/Library/Application Support/Learn-to-Fly-2`.
-    /// `LTF_DATA_DIR` replaces it.
     pub fn for_player() -> Self {
-        let chosen = std::env::var_os("LTF_DATA_DIR").map(PathBuf::from);
-        let default = || {
-            directories::ProjectDirs::from("", "", "Learn to Fly 2")
-                .map(|dirs| dirs.data_dir().to_owned())
-        };
-        Self(chosen.or_else(default))
+        let folders = directories::ProjectDirs::from("", "", "Learn to Fly 2");
+        Self(folders.map(|folders| folders.data_dir().to_owned()))
     }
 }
 
 /// Keeps a second copy of the game away from the save for as long as the app lives. The system
 /// releases it even after a crash.
 #[derive(Resource)]
-pub struct Claim(#[allow(dead_code)] fs::File);
+pub struct Claim {
+    _lock: fs::File,
+}
 
 /// What [`claim`] found.
 pub enum Claimed {
@@ -57,14 +54,21 @@ pub fn claim(storage: &Storage) -> Claimed {
     let Some(folder) = &storage.0 else {
         return Claimed::Free(None);
     };
-    let file = fs::create_dir_all(folder).and_then(|()| fs::File::create(folder.join(LOCK)));
+    let file = fs::create_dir_all(folder).and_then(|()| {
+        // Not emptied: Windows may refuse that while the other copy holds the lock.
+        fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(folder.join(LOCK))
+    });
     let locked = file.and_then(|file| match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
         Err(fs::TryLockError::Error(error)) => Err(error),
     });
     match locked {
-        Ok(Some(file)) => Claimed::Free(Some(Claim(file))),
+        Ok(Some(file)) => Claimed::Free(Some(Claim { _lock: file })),
         Ok(None) => Claimed::AlreadyRunning,
         Err(error) => {
             eprintln!("can't lock {}: {error}", folder.display());
@@ -78,14 +82,13 @@ pub fn already_running(app: &mut App) {
     let notice = "Learn to Fly 2 is already running. Close the other window first.";
     println!("{notice}");
     app.insert_resource(Storage(None))
-        .insert_resource(Session(Game::new(SaveFile::default(), 1)))
         .insert_resource(Notice(notice.to_owned()))
         .add_systems(
             Update,
             (|mut exit: MessageWriter<AppExit>| {
                 exit.write(AppExit::Success);
             })
-            .run_if(not(super::modal_open)),
+            .run_if(not(super::modal_open).and_then(not(resource_exists::<Notice>))),
         );
 }
 
@@ -95,7 +98,7 @@ struct Loaded {
     save: SaveFile,
     /// Something the player has to know.
     notice: Option<String>,
-    /// The file belongs to a newer version and must stay as it is.
+    /// The file may be as good as new and must stay as it is.
     read_only: bool,
 }
 
@@ -107,17 +110,23 @@ impl Loaded {
             ..default()
         }
     }
+
+    fn unreadable() -> Self {
+        let notice = "Your save can't be read. It is left alone, and this time nothing will be \
+                      saved.";
+        Self::problem(notice.to_owned(), true)
+    }
 }
 
-/// Reads the save. One that can't be read is renamed, so that nothing overwrites it.
+/// Reads the save. A damaged one is renamed, so that nothing overwrites it.
 fn load(folder: &Path) -> Loaded {
     let path = folder.join(FILE);
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Loaded::default(),
+    let bytes = match read_patiently(&path) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Loaded::default(),
         Err(error) => {
             error!("can't read {}: {error}", path.display());
-            return set_aside(&path);
+            return Loaded::unreadable();
         }
     };
     match serde_json::from_slice(&bytes) {
@@ -131,6 +140,20 @@ fn load(folder: &Path) -> Loaded {
         Err(error) => {
             error!("{} is damaged: {error}", path.display());
             set_aside(&path)
+        }
+    }
+}
+
+/// A virus scanner or a backup may hold the file for a moment. `None` if there is no file.
+fn read_patiently(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match fs::read(path) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if tries == 5 => return Err(error),
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
     }
 }
@@ -153,8 +176,7 @@ fn set_aside(path: &Path) -> Loaded {
         ),
         Err(error) => {
             error!("can't rename {}: {error}", path.display());
-            let notice = "Your save could not be read. To keep it safe, nothing will be saved.";
-            Loaded::problem(notice.to_owned(), true)
+            Loaded::unreadable()
         }
     }
 }
@@ -181,37 +203,40 @@ fn now() -> Timestamp {
 }
 
 pub(super) fn plugin(app: &mut App) {
-    // Developer scenes bring their own session and storage.
-    if !app.world().contains_resource::<Storage>() {
-        app.insert_resource(Storage::for_player());
+    let folder = app.world().resource::<Storage>().0.clone();
+    let loaded = folder.as_deref().map(load).unwrap_or_default();
+    if let Some(notice) = loaded.notice {
+        app.insert_resource(Notice(notice));
     }
-    if !app.world().contains_resource::<Session>() {
-        let folder = app.world().resource::<Storage>().0.clone();
-        let loaded = folder.as_deref().map(load).unwrap_or_default();
-        if loaded.read_only {
-            app.insert_resource(Storage(None));
-        }
-        if let Some(notice) = loaded.notice {
-            app.insert_resource(Notice(notice));
-        }
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(1, |time| time.as_nanos() as u64);
-        app.insert_resource(Session(Game::new(loaded.save, seed)));
-    }
-    app.add_systems(Startup, show_notice.run_if(resource_exists::<Notice>))
+    // Demo games are the same each time.
+    let seed = folder.as_ref().map_or(7, |_| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        now.map_or(1, |time| time.as_nanos() as u64)
+    });
+    app.insert_resource(Session(Game::new(loaded.save, seed)))
+        .insert_resource(Unwritten::new(folder.filter(|_| !loaded.read_only)))
+        .add_systems(
+            Update,
+            show_notice.run_if(resource_exists::<Notice>.and_then(not(super::modal_open))),
+        )
         .add_systems(First, tell_time)
         .add_systems(Last, save_when_asked);
 }
 
+/// Something the player has to know. It is shown once, as soon as no other window is open.
 #[derive(Resource)]
 pub struct Notice(pub String);
 
+#[derive(Component)]
+struct NoticeWindow;
+
 fn show_notice(mut commands: Commands, notice: Res<Notice>) {
+    commands.remove_resource::<Notice>();
     let dialog = info("ui/dialog.png");
     let text = dialog.text_box("/text");
     commands
         .spawn((
+            NoticeWindow,
             Modal,
             Picture::new("ui/dialog.png"),
             at(160.0, 150.0, layer::OPTIONS),
@@ -231,7 +256,7 @@ fn show_notice(mut commands: Commands, notice: Res<Notice>) {
                 .observe(
                     |_: On<Clicked>,
                      mut commands: Commands,
-                     windows: Query<Entity, With<Modal>>| {
+                     windows: Query<Entity, With<NoticeWindow>>| {
                         for window in &windows {
                             commands.entity(window).despawn();
                         }
@@ -248,15 +273,95 @@ fn tell_time(time: Res<Time<Real>>, mut session: ResMut<Session>, mut next: Loca
     }
 }
 
-fn save_when_asked(storage: Res<Storage>, mut session: ResMut<Session>) {
-    // `options_mut` asks for a save on every step of a slider; the check is cheap, writing is not.
-    if !session.bypass_change_detection().take_save_request() {
-        return;
+/// The state that still has to go to disk. Writes it at the latest when it is dropped, which is
+/// also what happens when macOS ends the game with Cmd+Q.
+#[derive(Resource, Default)]
+pub struct Unwritten {
+    /// `None` if this run keeps nothing.
+    folder: Option<PathBuf>,
+    save: Option<SaveFile>,
+    /// No writing before this time.
+    next: Duration,
+    /// The last try failed.
+    failing: bool,
+}
+
+impl Unwritten {
+    /// A slider asks for a save with each step.
+    const PAUSE: Duration = Duration::from_secs(1);
+    const RETRY_AFTER: Duration = Duration::from_secs(3);
+
+    fn new(folder: Option<PathBuf>) -> Self {
+        let mut unwritten = Self::default();
+        unwritten.folder = folder;
+        unwritten
     }
-    if let Some(folder) = &storage.0
-        && let Err(error) = write(folder, &session.save_file())
-    {
-        error!("can't save to {}: {error}", folder.display());
+
+    /// Returns true if saving stopped working just now.
+    fn write(&mut self, now: Duration) -> bool {
+        if now < self.next {
+            return false;
+        }
+        let (Some(folder), Some(save)) = (&self.folder, &self.save) else {
+            self.save = None;
+            return false;
+        };
+        let result = write(folder, save);
+        let was_failing = std::mem::replace(&mut self.failing, result.is_err());
+        if let Err(error) = result {
+            self.next = now + Self::RETRY_AFTER;
+            if !was_failing {
+                error!("can't save to {}: {error}", folder.display());
+            }
+            return !was_failing;
+        }
+        if was_failing {
+            info!("saving works again");
+        }
+        self.save = None;
+        self.next = now + Self::PAUSE;
+        false
+    }
+
+    /// There is no next time, so it insists.
+    fn write_at_the_end(&mut self) {
+        for tries_left in (0..5).rev() {
+            self.next = Duration::ZERO;
+            self.write(Duration::ZERO);
+            if self.save.is_none() {
+                return;
+            }
+            if tries_left > 0 {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+        // `drop` need not try again.
+        self.save = None;
+    }
+}
+
+impl Drop for Unwritten {
+    fn drop(&mut self) {
+        self.write_at_the_end();
+    }
+}
+
+fn save_when_asked(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut session: ResMut<Session>,
+    mut unwritten: ResMut<Unwritten>,
+    mut exits: MessageReader<AppExit>,
+) {
+    if session.bypass_change_detection().take_save_request() {
+        unwritten.save = Some(session.save_file());
+    }
+    if exits.read().count() > 0 {
+        unwritten.write_at_the_end();
+    } else if unwritten.write(time.elapsed()) {
+        let notice = "Your progress could not be saved. The game keeps trying. Maybe the disk is \
+                      full or protected?";
+        commands.insert_resource(Notice(notice.to_owned()));
     }
 }
 
@@ -321,11 +426,57 @@ mod tests {
         assert!(matches!(claim(&Storage(None)), Claimed::Free(None)));
     }
 
+    fn points(points: i64) -> Option<SaveFile> {
+        let mut save = SaveFile::default();
+        save.profile.points = points;
+        Some(save)
+    }
+
+    #[test]
+    fn a_dragged_slider_writes_once_a_second_and_at_the_end() {
+        let folder = Folder::new("slider");
+        let mut unwritten = Unwritten::new(Some(folder.0.clone()));
+        let mut written = Vec::new();
+        for frame in 0..150 {
+            unwritten.save = points(frame);
+            assert!(!unwritten.write(Duration::from_secs_f64(frame as f64 / 60.0)));
+            if unwritten.save.is_none() {
+                written.push(load(&folder.0).save.profile.points);
+            }
+        }
+        assert_eq!(written, [0, 60, 120]);
+        drop(unwritten);
+        assert_eq!(load(&folder.0).save.profile.points, 149);
+    }
+
+    #[test]
+    fn a_failed_save_is_told_once_and_tried_again() {
+        let folder = Folder::new("retry");
+        // A file where the folder should be.
+        fs::write(&folder.0, "").unwrap();
+        let data = folder.0.join("data");
+        let mut unwritten = Unwritten::new(Some(data.clone()));
+        unwritten.save = points(5);
+        assert!(unwritten.write(Duration::ZERO));
+        assert!(!unwritten.write(Duration::from_secs(4)));
+        assert!(unwritten.save.is_some());
+        fs::remove_file(&folder.0).unwrap();
+        unwritten.write(Duration::from_secs(5));
+        assert!(unwritten.save.is_some(), "it waits a little first");
+        unwritten.write(Duration::from_secs(7));
+        assert!(unwritten.save.is_none());
+        assert_eq!(load(&data).save.profile.points, 5);
+    }
+
     #[test]
     fn what_is_pending_is_written_in_the_last_frame() {
         let folder = Folder::new("exit");
         let mut app = App::new();
-        app.insert_resource(Storage(Some(folder.0.clone())))
+        let mut unwritten = Unwritten::new(Some(folder.0.clone()));
+        // As just after another save.
+        unwritten.next = Duration::from_secs(99);
+        app.insert_resource(unwritten)
+            .init_resource::<Time<Real>>()
             .insert_resource(Session(Game::new(SaveFile::default(), 1)))
             .add_systems(Last, save_when_asked)
             // Closing the window ends the app after the frame in which this is written.
@@ -339,6 +490,18 @@ mod tests {
         app.update();
         assert!(app.should_exit().is_some());
         assert_eq!(load(&folder.0).save.profile.options.music_volume, 12);
+    }
+
+    #[test]
+    fn a_save_that_cannot_be_read_is_left_alone() {
+        let folder = Folder::new("unreadable");
+        // A folder in its place fails to read on every system.
+        let path = folder.0.join(FILE);
+        fs::create_dir_all(&path).unwrap();
+        let loaded = load(&folder.0);
+        assert!(loaded.read_only && loaded.notice.is_some());
+        assert!(path.exists());
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
     }
 
     #[test]
