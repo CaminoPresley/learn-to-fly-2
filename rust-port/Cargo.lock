@@ -2860,7 +2860,7 @@ dependencies = [
 
 [[package]]
 name = "game-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3493,7 +3493,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "learn-to-fly-2"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy",
  "bevy_render",
@@ -5615,7 +5615,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "updater"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rustix 1.1.7",
  "sha2",

@@ -79,11 +79,11 @@ fn intro() -> Board {
             .on_screen()
     };
     let stuck = || Actor::new("scenes/penguin-stuck.png", 240.0, 424.0).frames(Frames::Loop(3.0));
-    // The rock track runs at 150 beats per minute: the pictures jump on every second beat.
-    let montage = |frame: u32, next: u32, art, zoom: f32| {
-        (frame..next)
-            .step_by(24)
-            .fold(Shot::new(frame, art), |shot, beat| shot.shake(beat, 7.0))
+    // One hit at the cut, then a smooth push in: a still picture that jumps on every beat of the
+    // rock track looks like the same shot starting over.
+    let montage = |frame: u32, art, zoom: f32| {
+        Shot::new(frame, art)
+            .shake(frame, 7.0)
             .camera(view(320.0, 240.0, 1.13), view(320.0, 240.0, zoom))
             .enter(Enter::White)
     };
@@ -165,8 +165,8 @@ fn intro() -> Board {
             Shot::new(1022, "scenes/room.png")
                 .camera(FULL, view(320.0, 236.0, 1.12))
                 .actor(dim(90))
-                .actor(closeup(ANGRY).tremble(1.2)),
-            montage(1075, 1137, "scenes/montage-build.png", 1.2),
+                .actor(closeup(ANGRY)),
+            montage(1075, "scenes/montage-build.png", 1.2),
             Shot::new(1137, "scenes/room.png")
                 .enter(Enter::White)
                 .shake(1137, 14.0)
@@ -174,14 +174,14 @@ fn intro() -> Board {
                 .actor(dim(90))
                 .actor(closeup(ANGRY))
                 .actor(Actor::new("scenes/glass-break.png", 0.0, 0.0).on_screen()),
-            montage(1200, 1300, "scenes/montage-weld.png", 1.21).actor(
+            montage(1200, "scenes/montage-weld.png", 1.21).actor(
                 Actor::new("scenes/camera-flash.png", 340.0, 296.0)
                     .frames(Frames::One(0))
                     .flicker(0.0)
                     .tremble(3.0)
                     .scale(0.7, 0.9),
             ),
-            montage(1300, 1488, "scenes/montage-ready.png", 1.22)
+            montage(1300, "scenes/montage-ready.png", 1.22)
                 .caption("This time somebody else goes first."),
         ],
         sounds: vec![
@@ -1029,6 +1029,21 @@ mod tests {
                 board.shots.iter().all(|shot| shot.frame < board.end),
                 "{name}"
             );
+        }
+    }
+
+    /// A still that is jolted again and again looks as if its shot started over.
+    #[test]
+    fn the_montage_hits_once_per_picture() {
+        let intro = board(Cutscene::Intro, false);
+        let montage: Vec<&Shot> = intro
+            .shots
+            .iter()
+            .filter(|shot| shot.background.starts_with("scenes/montage-"))
+            .collect();
+        assert_eq!(montage.len(), 3);
+        for shot in montage {
+            assert_eq!(shot.shakes.len(), 1, "{}", shot.background);
         }
     }
 
