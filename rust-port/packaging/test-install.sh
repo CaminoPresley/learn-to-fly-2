@@ -55,6 +55,12 @@ done
 sleep 2
 [ ! -f "$log" ] || cat "$log"
 file "$shot" | grep "PNG image"
+# An empty picture of this size is only a few kilobytes.
+[ "$(wc -c < "$shot")" -gt 40000 ]
+if [ -f "$log" ] && grep -q ERROR "$log"; then
+  echo "the game reported errors" >&2
+  exit 1
+fi
 if pgrep -x "$BIN"; then
   echo "the game did not quit" >&2
   exit 1

@@ -66,6 +66,8 @@ try {
     Assert (Test-Path $shot) 'the game did not save a screenshot'
     Wait-Process -Name $bin -Timeout 20 -ErrorAction SilentlyContinue
     Assert (-not (Get-Process $bin -ErrorAction SilentlyContinue)) 'the game did not quit'
+    # An empty picture of this size is only a few kilobytes.
+    Assert ((Get-Item $shot).Length -gt 40000) 'the screenshot is empty'
     "Screenshot after $([int]$started.Elapsed.TotalSeconds)s, $((Get-Item $shot).Length) bytes"
     Assert (Test-Path $shortcut) 'no Start menu shortcut'
 
