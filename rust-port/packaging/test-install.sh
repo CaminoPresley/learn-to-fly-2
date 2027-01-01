@@ -67,9 +67,10 @@ if pgrep -x "$BIN"; then
 fi
 
 echo "== The game updates itself"
+[ "$("$binary" --version)" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" ]
 # The game starts a new version with --version before it takes it.
 next() {
-  printf '#!/bin/sh\necho 99.0.0\n' > "$1"
+  printf '#!/bin/sh\n[ "$*" != --version ] || echo 99.0.0\n' > "$1"
   chmod +x "$1"
 }
 packaged=$(sums < "$binary")
@@ -91,10 +92,10 @@ fi
 LTF_DATA=$work/data LTF_UPDATE_URL=$LTF_BASE_URL "$binary" &
 game=$!
 for _ in $(seq 120); do
-  ! grep -qsx "echo 99.0.0" "$binary" || break
+  ! grep -qs "|| echo 99.0.0" "$binary" || break
   sleep 0.5
 done
-grep -x "echo 99.0.0" "$binary"
+grep "|| echo 99.0.0" "$binary"
 sleep 1
 [ -z "$(find "$(dirname "$installed")" -maxdepth 1 -name ".$BIN-update-*")" ]
 kill "$game" # which must still be running

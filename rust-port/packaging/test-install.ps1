@@ -1,5 +1,6 @@
 # Installs the package in dist\ with install.ps1 from a local server, waits for the game it starts
 # to save a screenshot, lets it update itself, updates with the installer, then uninstalls. It installs into your real user profile.
+#Requires -PSEdition Desktop
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $app = @{}
@@ -83,9 +84,12 @@ try {
     $release = New-Item -ItemType Directory "$work\download\v99.0.0"
     New-Item -ItemType Directory "$work\latest\download" | Out-Null
     Set-Content -Encoding ascii "$work\latest\download\VERSION" '99.0.0'
+    $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+    $answer = "$(& "$dir\$bin.exe" --version | Out-String)".Trim()
+    Assert ($answer -eq $version) "the game calls itself '$answer', not $version"
     # The game starts a new version with --version before it takes it.
     Add-Type -OutputType ConsoleApplication -OutputAssembly "$release\$name" `
-        -TypeDefinition 'class Next { static void Main() { System.Console.WriteLine("99.0.0"); } }'
+        -TypeDefinition 'class Next { static void Main(string[] args) { if (args.Length == 1 && args[0] == "--version") System.Console.WriteLine("99.0.0"); } }'
     $new = (Get-FileHash "$release\$name").Hash
     Set-Content -Encoding ascii "$release\SHA256SUMS" "$($new.ToLower())  $name"
     $env:LTF_SHOT = $env:LTF_SHOT_WINDOW = $null

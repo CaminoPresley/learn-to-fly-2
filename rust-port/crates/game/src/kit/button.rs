@@ -4,7 +4,7 @@ use game_core::meta::options::KeyCode as FlashKey;
 
 use super::{
     art::{Picture, info},
-    input::{Keys, Pointer, ReadInput, read_keys},
+    input::{Focus, Keys, Pointer, ReadInput, read_keys},
     route::Curtain,
     sound::SoundCommands,
     stage::{STAGE, rel},
@@ -106,6 +106,7 @@ fn react(
     pointer: Res<Pointer>,
     mut keys: ResMut<Keys>,
     curtain: Res<Curtain>,
+    focus: Res<Focus>,
     modals: Query<&Transform, With<Modal>>,
     mut hotspots: Query<(Entity, &mut Hotspot, &GlobalTransform, &InheritedVisibility)>,
 ) {
@@ -182,6 +183,10 @@ fn react(
         if over && pointer.pressed {
             hotspot.down = true;
         }
+        // Who lets go in another window has not clicked here.
+        if hotspot.down && !focus.0 && focus.is_changed() {
+            hotspot.down = false;
+        }
         let released = hotspot.down && pointer.released;
         if released || (hotspot.down && !live) {
             hotspot.down = false;
@@ -229,6 +234,7 @@ mod tests {
             .init_resource::<Keys>()
             .init_resource::<Curtain>()
             .init_resource::<Seen>()
+            .insert_resource(Focus(true))
             .add_systems(Update, react)
             .add_observer(|event: On<Entered>, mut seen: ResMut<Seen>| {
                 seen.0.push(("entered", event.entity));
@@ -318,5 +324,38 @@ mod tests {
             app.world().resource::<Seen>().0,
             [("entered", second), ("left", second)]
         );
+    }
+
+    #[test]
+    fn a_press_ends_with_the_focus() {
+        for focused in [true, false] {
+            let (mut app, [first, _]) = world();
+            let pointer = Pointer {
+                at: Vec2::new(150.0, 80.0),
+                inside: true,
+                ..default()
+            };
+            app.insert_resource(Pointer {
+                pressed: true,
+                down: true,
+                ..pointer
+            });
+            app.update();
+            app.insert_resource(Pointer {
+                down: true,
+                ..pointer
+            });
+            app.world_mut()
+                .resource_mut::<Focus>()
+                .set_if_neq(Focus(focused));
+            app.update();
+            app.insert_resource(Pointer {
+                released: true,
+                ..pointer
+            });
+            app.update();
+            let seen = &app.world().resource::<Seen>().0;
+            assert_eq!(seen.contains(&("clicked", first)), focused);
+        }
     }
 }

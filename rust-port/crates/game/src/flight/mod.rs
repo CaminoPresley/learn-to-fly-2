@@ -18,7 +18,7 @@ pub use demo::fly_day;
 
 use game_core::{
     flight::{ControlMode, Event, Flight, Input, Point, Rng},
-    meta::options::{Control, KeyCode as FlashKey},
+    meta::options::{Control, KeyCode as FlashKey, Quality},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -61,6 +61,8 @@ struct Playback {
     now: Flight,
     /// Time goes on. While it doesn't, `now` is shown.
     running: bool,
+    /// The pictures for the start have been there. Without transitions nothing else waits for them.
+    ready: bool,
     stock: Stock,
     lip: String,
     extras: hud::Extras,
@@ -84,6 +86,7 @@ impl Playback {
         Self {
             prev: flight.clone(),
             running: false,
+            ready: false,
             stock: Stock::default(),
             lip: world::lip_art(&flight),
             now: flight,
@@ -206,12 +209,15 @@ fn watch(
     attention: Attention,
     focus: Res<Focus>,
     session: Res<Session>,
+    store: Res<ArtStore>,
 ) {
     let playback = &mut *playback;
+    playback.ready |= store.is_ready();
     let flight = &playback.now;
     // Once the curtain closes for a cutscene there is no way back.
     let leaving = flight.fade().is_some() && focus.0;
-    playback.running = flight.result().is_none() && (attention.is_on(layer::WORLD) || leaving);
+    playback.running =
+        playback.ready && flight.result().is_none() && (attention.is_on(layer::WORLD) || leaving);
 
     let control = session.options().control;
     if flight.config().control != control {
@@ -310,6 +316,7 @@ fn draw(
     mut commands: Commands,
     playback: Option<ResMut<Playback>>,
     route: Res<State<Route>>,
+    session: Res<Session>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
     pointer: Res<Pointer>,
@@ -333,7 +340,9 @@ fn draw(
                 1.0
             },
         };
-        world::paint(&mut paint, view, &playback.lip, playback.haze);
+        let extras = session.options().quality != Quality::Low;
+        let haze = extras.then_some(playback.haze);
+        world::paint(&mut paint, view, &playback.lip, haze);
         rig::paint(&mut paint, view, Some(pointer.at));
         paint.layer(world::depth::EFFECTS + 4.0);
         for ring in &playback.rings {
@@ -394,6 +403,7 @@ mod tests {
         world.insert_resource(State::new(Route::Flight));
         world.insert_resource(Focus(true));
         world.init_resource::<Curtain>();
+        world.insert_resource(ArtStore::immediate());
         world
     }
 
@@ -450,5 +460,21 @@ mod tests {
         world.resource_mut::<Keys>().press(FlashKey(18));
         world.run_system_once(remember_keys).unwrap();
         assert!(!world.resource::<Struck>().any_key);
+    }
+
+    #[test]
+    fn it_starts_when_its_pictures_are_there() {
+        let mut world = world();
+        let (mut store, mut images) = (ArtStore::default(), Assets::default());
+        store.prefetch(&["clouds/"], &mut images);
+        world.insert_resource(store);
+        assert!(!runs(&mut world));
+        world.insert_resource(ArtStore::default());
+        assert!(runs(&mut world));
+        // What is fetched on the way does not stop it.
+        let mut store = ArtStore::default();
+        store.prefetch(&["clouds/"], &mut images);
+        world.insert_resource(store);
+        assert!(runs(&mut world));
     }
 }

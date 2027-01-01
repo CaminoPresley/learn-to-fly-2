@@ -304,6 +304,14 @@ fn only_folders_of_the_updater_are_removed() {
     let own = games.join(format!("{prefix}backup"));
     fs::create_dir(&own).unwrap();
     fs::write(own.join("save.json"), "precious").unwrap();
+    #[cfg(unix)]
+    {
+        fs::create_dir(setup.folder.join("far")).unwrap();
+        fs::write(setup.folder.join("far").join(MARK), "").unwrap();
+        fs::write(setup.folder.join("far/save.json"), "precious").unwrap();
+        let link = games.join(format!("{prefix}link"));
+        std::os::unix::fs::symlink(setup.folder.join("far"), link).unwrap();
+    }
     // Left behind by a game that was ended.
     let left = games.join(format!("{prefix}123"));
     fs::create_dir(&left).unwrap();
@@ -314,9 +322,11 @@ fn only_folders_of_the_updater_are_removed() {
 
     setup.installation.tidy();
     assert!(own.join("save.json").exists());
+    #[cfg(unix)]
+    assert!(setup.folder.join("far/save.json").exists());
     assert!(!left.exists());
     assert!(busy.exists());
-    drop(mark);
+    let_go(mark);
     // The only copy of the game may be in there if it is missing.
     fs::rename(&setup.installation.target, games.join("away")).unwrap();
     setup.installation.tidy();

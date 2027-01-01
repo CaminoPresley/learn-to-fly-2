@@ -134,6 +134,7 @@ impl Installation {
     }
 
     pub fn update(&self, talk: &Talk) -> Result<Status, Stop> {
+        wanted(talk)?;
         let agent = self.agent();
         let newest = self.newest(&agent)?;
         let Some(version) = newest.filter(|version| *version > self.version) else {
@@ -149,7 +150,7 @@ impl Installation {
         self.tidy();
         let (workshop, mark) = self.open_workshop().map_err(because(Problem::Folder))?;
         let result = self.fetch_and_swap(&agent, version, &workshop, talk);
-        drop(mark);
+        let_go(mark);
         self.tidy();
         result.map(|()| Status::Ready(version))
     }
@@ -218,6 +219,7 @@ impl Installation {
             return Err(failed(format!("{name} does not match its checksum")));
         }
         unpack(&package, workshop).map_err(because(Problem::Failed))?;
+        wanted(talk)?;
         self.try_out(version, &workshop.join(&self.unpacked))?;
 
         let closing = lock(&talk.closing);
@@ -277,15 +279,25 @@ fn wanted(talk: &Talk) -> Result<(), Stop> {
     }
 }
 
+/// Closing the file is not enough: a program that another thread starts right now has it open too, for
+/// a moment.
+fn let_go(mark: fs::File) {
+    mark.unlock().ok();
+}
+
 /// Deletes a folder from [`Installation::open_workshop`], unless another copy works in it.
 fn remove_if_unused(folder: &Path) {
+    // A link may lead to somebody's own.
+    if !fs::symlink_metadata(folder).is_ok_and(|data| data.is_dir()) {
+        return;
+    }
     let Ok(mark) = fs::File::open(folder.join(MARK)) else {
         return;
     };
     if matches!(mark.try_lock(), Err(fs::TryLockError::WouldBlock)) {
         return;
     }
-    drop(mark);
+    let_go(mark);
     // The mark goes last, so that a folder which cannot be emptied yet is known the next time.
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     let mut empty = true;

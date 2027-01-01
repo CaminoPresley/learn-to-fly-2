@@ -211,8 +211,10 @@ impl Updater {
         *lock(&self.talk.status)
     }
 
-    /// Gives up an update that [`Self::start`] has begun, if it is not in place yet.
+    /// Gives up an update that [`Self::start`] has begun, if it is not in place yet. Should the swap
+    /// be under way, this waits for it, so that nothing changes afterwards.
     pub fn stop(&self) {
+        let _swap = lock(&self.talk.closing);
         self.talk.unwanted.store(true, Ordering::SeqCst);
     }
 

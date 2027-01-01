@@ -42,10 +42,11 @@ const ABYSS: Srgba = Srgba::rgb(4.0 / 255.0, 19.0 / 255.0, 31.0 / 255.0);
 const FRONT_VEIL: f32 = 0.549;
 const VEIL: f32 = 0.32;
 
-/// `haze`: how far the haze has moved, see [`haze_step`].
-pub fn paint(paint: &mut Paint, view: View, lip: &str, haze: f64) {
+/// `haze`: how far the haze has moved, see [`haze_step`]. Low quality does without it and without
+/// the cloud in front of everything: both cover much of the screen.
+pub fn paint(paint: &mut Paint, view: View, lip: &str, haze: Option<f64>) {
     sky(paint, view, haze);
-    clouds(paint, view);
+    clouds(paint, view, haze.is_some());
     hills(paint, view);
     sea(paint, view);
     ramp(paint, view, lip);
@@ -63,7 +64,7 @@ pub fn haze_step(view: View) -> f64 {
     (to - from + 320.0).rem_euclid(640.0) - 320.0
 }
 
-fn sky(paint: &mut Paint, view: View, haze: f64) {
+fn sky(paint: &mut Paint, view: View, haze: Option<f64>) {
     let scenery = view.now.scenery();
     paint.layer(depth::SKY);
     // One column of the table, stretched over the stage. The rest of the picture would lie left and
@@ -79,6 +80,9 @@ fn sky(paint: &mut Paint, view: View, haze: f64) {
         paint.picture("sky/stars.png", Vec2::ZERO).alpha(space);
     }
 
+    let Some(haze) = haze else {
+        return;
+    };
     // It is white: on a dark sky a trace of it is as visible as all of it on a bright one.
     let altitude = altitude(view);
     let thickness = (1.0 - altitude / 800.0).clamp(0.0, 1.0).powi(2);
@@ -115,7 +119,7 @@ fn spaceness(view: View) -> f32 {
     ((altitude(view) - SPACE_FROM) / 500.0).clamp(0.0, 1.0)
 }
 
-fn clouds(paint: &mut Paint, view: View) {
+fn clouds(paint: &mut Paint, view: View, in_front: bool) {
     let (prev, now) = (view.prev.scenery(), view.now.scenery());
     // The original has clouds at every height. On black they would be glaring, so they turn into
     // blue wisps.
@@ -130,8 +134,10 @@ fn clouds(paint: &mut Paint, view: View) {
     for (prev, now) in prev.clouds.iter().zip(&now.clouds) {
         cloud(paint, prev, now, view.t, light);
     }
-    paint.layer(depth::CLOUD_ABOVE);
-    cloud(paint, &prev.cloud_above, &now.cloud_above, view.t, light);
+    if in_front {
+        paint.layer(depth::CLOUD_ABOVE);
+        cloud(paint, &prev.cloud_above, &now.cloud_above, view.t, light);
+    }
 }
 
 fn cloud(paint: &mut Paint, prev: &Cloud, now: &Cloud, t: f32, light: Color) {

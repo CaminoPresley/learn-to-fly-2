@@ -73,12 +73,17 @@ main() {
 
   if [ -n "${LTF_UNINSTALL:-}" ]; then
     if [ "$(uname -s)" = Darwin ]; then
-      rm -rf "$app" "$HOME/Applications/.$bin-update-"*
+      rm -rf "$app"
+      beside="$HOME/Applications"
     else
       rm -f "$exe" "$entry" "$icon" "$license"
-      rm -rf "$HOME/.local/bin/.$bin-update-"*
+      beside="$HOME/.local/bin"
       rmdir "$data/doc/$bin" 2>/dev/null || true
     fi
+    # What an update that was cut short left behind.
+    for mark in "$beside/.$bin-update-"*/made-by-the-updater; do
+      [ ! -f "$mark" ] || rm -rf "${mark%/*}"
+    done
     echo "$title is uninstalled. Your saves were kept."
     return
   fi

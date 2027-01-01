@@ -106,7 +106,7 @@ impl Loaded {
     fn problem(notice: String, read_only: bool) -> Self {
         let mut save = SaveFile::default();
         // The file may have them off, and then the game must not go online by itself.
-        save.profile.options.auto_update &= !read_only;
+        save.profile.options.auto_update = false;
         Self {
             save,
             notice: Some(notice),
@@ -174,7 +174,10 @@ fn set_aside(path: &Path) -> Loaded {
     let name = format!("save-damaged-{seconds}.json");
     match fs::rename(path, path.with_file_name(&name)) {
         Ok(()) => Loaded::problem(
-            format!("Your save could not be read. It was kept as {name}, and you start afresh."),
+            format!(
+                "Your save could not be read. It was kept as {name}, and you start afresh, with \
+                 automatic updates off."
+            ),
             false,
         ),
         Err(error) => {
@@ -208,7 +211,10 @@ fn now() -> Timestamp {
 pub(super) fn plugin(app: &mut App) {
     let folder = app.world().resource::<Storage>().0.clone();
     let loaded = folder.as_deref().map(load).unwrap_or_default();
+    let mut unwritten = Unwritten::new(folder.clone().filter(|_| !loaded.read_only));
     if let Some(notice) = loaded.notice {
+        // So that the options are the same the next time.
+        unwritten.save = Some(loaded.save.clone());
         app.insert_resource(Notice(notice));
     }
     // Demo games are the same each time.
@@ -217,7 +223,7 @@ pub(super) fn plugin(app: &mut App) {
         now.map_or(1, |time| time.as_nanos() as u64)
     });
     app.insert_resource(Session(Game::new(loaded.save, seed)))
-        .insert_resource(Unwritten::new(folder.filter(|_| !loaded.read_only)))
+        .insert_resource(unwritten)
         .add_systems(
             Update,
             show_notice.run_if(resource_exists::<Notice>.and_then(not(super::modal_open))),
@@ -406,7 +412,9 @@ mod tests {
         let folder = Folder::new("damaged");
         fs::create_dir_all(&folder.0).unwrap();
         fs::write(folder.0.join(FILE), b"{\"version\": 1, \"profi").unwrap();
-        assert_eq!(load(&folder.0).save, SaveFile::default());
+        let mut expected = SaveFile::default();
+        expected.profile.options.auto_update = false;
+        assert_eq!(load(&folder.0).save, expected);
         let kept: Vec<_> = fs::read_dir(&folder.0)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())

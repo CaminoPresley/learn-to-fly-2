@@ -306,10 +306,10 @@ impl ArtStore {
     /// The texture of a picture. Loads it if needed, before all that was only prefetched; nothing is
     /// drawn until it is there.
     pub fn texture(&mut self, info: &'static ArtInfo, images: &mut Assets<Image>) -> Handle<Image> {
-        let news = self.waiting.len();
         let handle = self.request(info, images);
-        if self.waiting.len() > news {
-            self.waiting.rotate_right(1);
+        let place = self.waiting.iter().position(|(w, _)| w.name == info.name);
+        if let Some(wanted) = place.and_then(|index| self.waiting.remove(index)) {
+            self.waiting.push_front(wanted);
         }
         handle
     }
@@ -630,5 +630,16 @@ mod tests {
         let image = prepare(texels, 2, 2, true);
         assert_eq!(image.texture_descriptor.mip_level_count, 2);
         assert_eq!(&image.data.unwrap()[16..], &[255, 0, 0, 64]);
+    }
+
+    #[test]
+    fn what_is_shown_is_decoded_before_what_was_prefetched() {
+        let (mut store, mut images) = (ArtStore::default(), Assets::default());
+        store.prefetch(&["clouds/", "sky/"], &mut images);
+        let last = store.waiting.back().unwrap().0;
+        let pending = store.pending();
+        store.texture(last, &mut images);
+        assert_eq!(store.waiting.front().unwrap().0.name, last.name);
+        assert_eq!(store.pending(), pending);
     }
 }

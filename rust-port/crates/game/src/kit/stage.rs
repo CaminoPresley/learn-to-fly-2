@@ -159,7 +159,8 @@ fn fit(
 }
 
 /// Flash's quality setting smoothed edges; so does multisampling. Not every GPU can do 2 samples,
-/// which leaves nothing in between for medium.
+/// which leaves nothing in between for
+/// medium. Low also leaves out some of the scenery.
 fn apply_quality(session: Res<Session>, mut cameras: Query<&mut Msaa, With<StageCamera>>) {
     let msaa = match session.options().quality {
         Quality::Low | Quality::Medium => Msaa::Off,
