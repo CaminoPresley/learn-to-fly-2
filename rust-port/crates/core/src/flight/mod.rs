@@ -698,6 +698,12 @@ impl Flight {
         &self.config
     }
 
+    /// The player switched between keys and mouse in the options, which works at once
+    /// (`refreshControlMode`).
+    pub fn set_control(&mut self, control: ControlMode) {
+        self.config.control = control;
+    }
+
     /// What happened during the last tick, in order.
     pub fn events(&self) -> &[Event] {
         &self.events

@@ -303,7 +303,7 @@ impl Game {
         if matches!(self.screen, Screen::Loading | Screen::MainMenu) {
             return Err(Refusal::WrongScreen);
         }
-        self.claim_ending();
+        self.win();
         self.save_requested = true;
         self.goto(Screen::MainMenu);
         Ok(())
@@ -316,8 +316,14 @@ impl Game {
         self.clock = now;
     }
 
-    /// Everything to write to disk. The unsaved current day is not part of it.
+    /// Everything to write to disk. The unsaved current day is not part of it, but a won game is,
+    /// from the start of its outro: closing the window there must not lose the win.
     pub fn save_file(&self) -> SaveFile {
+        if self.has_unclaimed_win() {
+            let mut won = self.clone();
+            won.win();
+            return won.save_file();
+        }
         SaveFile {
             version: SAVE_VERSION,
             profile: self.profile.clone(),
@@ -742,6 +748,7 @@ impl Game {
         });
         self.profile.points += gained;
         self.profile.stats.bonus_points += gained;
+        self.request_save();
     }
 
     /// `triggerMedal(index)`: does nothing if it is owned already.

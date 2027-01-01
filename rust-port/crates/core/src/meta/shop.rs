@@ -296,6 +296,7 @@ impl Game {
             self.profile.music_owned[pack.index()] = true;
         }
         self.profile.music = pack;
+        self.request_save();
         Ok(())
     }
 
@@ -315,6 +316,7 @@ impl Game {
             return Err(Refusal::Locked);
         }
         self.profile.ramp_angle = angle;
+        self.request_save();
         Ok(())
     }
 
@@ -323,6 +325,7 @@ impl Game {
             return Err(Refusal::NotEnoughPoints);
         }
         self.profile.points -= cost;
+        self.request_save();
         Ok(())
     }
 }

@@ -446,7 +446,7 @@ mod gliding {
         flight.run_rotate(&right);
         close(flight.player.rotation, 1.4);
 
-        flight.config.control = ControlMode::Mouse;
+        flight.set_control(ControlMode::Mouse);
         flight.player.rotation = 0.0;
         let mouse = |flight: &Flight, angle: f64| Input {
             mouse: Some(Point::new(

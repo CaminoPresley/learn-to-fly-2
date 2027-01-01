@@ -227,6 +227,9 @@ impl Game {
             Ending::Cutscene(FlightCutscene::ClassicOutro) => self.play(Cutscene::ClassicOutro),
             Ending::Cutscene(FlightCutscene::Pacifist) => self.play(Cutscene::Pacifist),
         }
+        if self.has_unclaimed_win() {
+            self.request_save();
+        }
         Ok(())
     }
 
@@ -302,6 +305,28 @@ impl Game {
         // Loadout and leftover cash stay, in Arcade too, until a new budget is picked.
         self.goto(self.home());
         Ok(())
+    }
+
+    /// The outro or the ending is on, and its reward is not paid yet.
+    pub(super) fn has_unclaimed_win(&self) -> bool {
+        let won = match self.screen() {
+            Screen::Cutscene { scene, replay } => {
+                !replay && matches!(scene, Cutscene::StoryOutro | Cutscene::ClassicOutro)
+            }
+            Screen::Ending => true,
+            _ => false,
+        };
+        won && !self.ending.as_ref().is_some_and(|ending| ending.claimed)
+    }
+
+    /// Pays a won game at once, also when its ending was not shown yet.
+    pub(super) fn win(&mut self) {
+        if self.has_unclaimed_win() {
+            if self.ending.is_none() {
+                self.begin_ending();
+            }
+            self.claim_ending();
+        }
     }
 
     /// The "endGame" frame (L416-L485).

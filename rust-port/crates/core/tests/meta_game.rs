@@ -823,6 +823,74 @@ fn winning_classic_pays_even_when_quitting() {
 }
 
 #[test]
+fn a_win_counts_from_the_start_of_the_outro() {
+    let mut game = first_flight(GameMode::Classic);
+    let mut end = result(Ending::Cutscene(FlightCutscene::ClassicOutro), figures());
+    end.mode_goal_reached = true;
+    game.take_save_request();
+    game.finish_flight(&end).unwrap();
+    assert!(game.take_save_request());
+
+    // Closing the window during the outro or the first page of the ending keeps the win, and
+    // saving early does not pay twice.
+    let won = |save: SaveFile| {
+        assert_eq!(save.profile.points, 500 + 500);
+        assert_eq!(save.profile.stats.best_classic_days, Some(1));
+        assert!(menu(save).save_slots(SlotList::Load)[0].completed);
+    };
+    won(reloaded(&game));
+    let mut quitter = game.clone();
+    quitter.quit_to_menu().unwrap();
+    won(reloaded(&quitter));
+    game.end_cutscene().unwrap();
+    assert!(!game.ending().unwrap().claimed);
+    won(reloaded(&game));
+    game.finish_ending().unwrap();
+    won(reloaded(&game));
+
+    // Watching the outro again on the VHS is not a win.
+    let mut game = shop(GameMode::Classic, 0, |save| {
+        save.profile.bonus[BonusItem::Vhs.index()] = 1;
+        save.profile.cutscenes_seen.fill(true);
+    });
+    to_vhs(&mut game);
+    let before = game.profile().points;
+    game.replay(Cutscene::ClassicOutro).unwrap();
+    assert_eq!(game.save_file().profile.points, before);
+}
+
+#[test]
+fn points_earned_or_spent_ask_for_a_save() {
+    let mut game = shop(GameMode::Story, 0, |save| {
+        save.profile.medals.fill(true);
+        save.profile.medals[event::ACHIEVEMENT] = false;
+        save.profile.points = 1000;
+    });
+    game.open_medals().unwrap();
+    game.take_save_request();
+    for _ in 0..2 {
+        game.click_medal(event::ACHIEVEMENT).unwrap();
+    }
+    assert!(game.take_save_request());
+    game.back().unwrap();
+    game.open_bonus_shop().unwrap();
+    game.take_save_request();
+    game.choose_bonus(BonusItem::RampAngle).unwrap();
+    assert!(game.take_save_request());
+    game.set_ramp_slider(0.0).unwrap();
+    assert!(game.take_save_request());
+    game.choose_music(MusicPack::Old).unwrap();
+    assert!(game.take_save_request());
+    game.choose_music(MusicPack::Old).unwrap();
+    game.take_save_request();
+    assert_eq!(
+        game.choose_bonus(BonusItem::HudInfo),
+        Ok(BonusAction::Bought)
+    );
+    assert!(game.take_save_request());
+}
+
+#[test]
 fn a_manual_classic_save_can_be_won_again() {
     let mut game = shop(GameMode::Classic, 0, |save| {
         let run = &mut save.games[0].as_mut().unwrap().run;
