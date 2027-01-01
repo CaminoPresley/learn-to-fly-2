@@ -67,6 +67,11 @@ if pgrep -x "$BIN"; then
 fi
 
 echo "== The game updates itself"
+# The game starts a new version with --version before it takes it.
+next() {
+  printf '#!/bin/sh\necho 99.0.0\n' > "$1"
+  chmod +x "$1"
+}
 packaged=$(sums < "$binary")
 release=$work/download/v99.0.0
 mkdir -p "$release" "$work/latest/download"
@@ -74,24 +79,24 @@ echo 99.0.0 > "$work/latest/download/VERSION"
 if [ "$(uname)" = Darwin ]; then
   package=$BIN-macos-universal.zip
   mkdir -p "$work/next/$TITLE.app/Contents/MacOS"
-  echo "a new version" > "$work/next/$TITLE.app/Contents/MacOS/$BIN"
+  next "$work/next/$TITLE.app/Contents/MacOS/$BIN"
   ditto -c -k --keepParent "$work/next/$TITLE.app" "$release/$package"
 else
   package=$BIN-linux-x64.tar.gz
   mkdir -p "$work/next/$BIN"
-  echo "a new version" > "$work/next/$BIN/$BIN"
+  next "$work/next/$BIN/$BIN"
   tar -C "$work/next" -czf "$release/$package" "$BIN"
 fi
 (cd "$release" && sums "$package" > SHA256SUMS)
 LTF_DATA=$work/data LTF_UPDATE_URL=$LTF_BASE_URL "$binary" &
 game=$!
 for _ in $(seq 120); do
-  ! grep -qsx "a new version" "$binary" || break
+  ! grep -qsx "echo 99.0.0" "$binary" || break
   sleep 0.5
 done
-grep -x "a new version" "$binary"
+grep -x "echo 99.0.0" "$binary"
 sleep 1
-[ ! -e "$(dirname "$installed")/.$BIN-update" ]
+[ -z "$(find "$(dirname "$installed")" -maxdepth 1 -name ".$BIN-update-*")" ]
 kill "$game" # which must still be running
 wait "$game" || true
 

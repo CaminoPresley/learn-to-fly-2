@@ -5617,6 +5617,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 name = "updater"
 version = "0.1.0"
 dependencies = [
+ "rustix 1.1.7",
  "sha2",
  "ureq",
 ]

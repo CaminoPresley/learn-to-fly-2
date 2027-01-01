@@ -28,7 +28,7 @@ The release workflow stops if the tag and the version differ. It publishes only 
 
 ## Updates
 
-With **Automatic updates** on, the game asks GitHub for `VERSION` when it starts. If that is newer, it downloads the package, checks it against `SHA256SUMS` and replaces itself. The new version runs from the next start. With the option off, it does so only when the player chooses **Check for updates**. The code is in `crates/updater`.
+With **Automatic updates** on, the game asks GitHub for `VERSION` when it starts. If that is newer, it downloads the package, checks it against `SHA256SUMS`, starts it with `--version` to see that it runs on this computer, and replaces itself. The new version runs from the next start. With the option off, it does so only when the player chooses **Check for updates**. The code is in `crates/updater`.
 
 So every release reaches players by itself. Only builds from the scripts here do this, because they set `LTF_PACKAGED`; `cargo run` never replaces itself. `LTF_UPDATE_URL` names another server to ask, laid out like `releases/` on GitHub.
 

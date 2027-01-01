@@ -104,10 +104,13 @@ struct Loaded {
 
 impl Loaded {
     fn problem(notice: String, read_only: bool) -> Self {
+        let mut save = SaveFile::default();
+        // The file may have them off, and then the game must not go online by itself.
+        save.profile.options.auto_update &= !read_only;
         Self {
+            save,
             notice: Some(notice),
             read_only,
-            ..default()
         }
     }
 
@@ -500,6 +503,7 @@ mod tests {
         fs::create_dir_all(&path).unwrap();
         let loaded = load(&folder.0);
         assert!(loaded.read_only && loaded.notice.is_some());
+        assert!(!loaded.save.profile.options.auto_update);
         assert!(path.exists());
         assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
     }

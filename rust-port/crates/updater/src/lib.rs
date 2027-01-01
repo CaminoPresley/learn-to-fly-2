@@ -3,13 +3,17 @@
 //!
 //! A release holds `VERSION`, `SHA256SUMS` and one package for each system. The game asks GitHub
 //! for `VERSION`, and sends nothing but the request. If that is newer, it downloads the package
-//! into a folder beside itself, compares the checksum, unpacks it and swaps the two.
+//! into a folder beside itself, compares the checksum, unpacks it, asks the new program for its
+//! version, and swaps the two.
 mod install;
 
-use install::Installation;
+use install::{Installation, Stop};
 use std::{
     fmt,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
 };
 
@@ -42,6 +46,18 @@ impl fmt::Display for Version {
         let [major, minor, patch] = self.0;
         write!(f, "{major}.{minor}.{patch}")
     }
+}
+
+/// Call this first in `main`, and end if it returns true. Before an update takes the game's place it
+/// is started like this, to see that it runs on this computer.
+pub fn answers_for_its_version(version: &str) -> bool {
+    let asked = std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--version");
+    if asked {
+        println!("{version}");
+    }
+    asked
 }
 
 /// Why there was no update.
@@ -114,15 +130,48 @@ impl Status {
     }
 }
 
-type Shared = Arc<Mutex<Status>>;
+/// What the game and the thread tell each other.
+#[derive(Debug)]
+struct Talk {
+    status: Mutex<Status>,
+    /// The player does not want the update that began by itself.
+    unwanted: AtomicBool,
+    /// Held during the swap, and true once the game ends. The two must not overlap.
+    closing: Mutex<bool>,
+}
 
-fn lock(status: &Shared) -> MutexGuard<'_, Status> {
-    status.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Talk {
+    fn new(status: Status) -> Self {
+        Self {
+            status: Mutex::new(status),
+            unwanted: AtomicBool::new(false),
+            closing: Mutex::new(false),
+        }
+    }
+
+    fn tell(&self, status: Status) {
+        *lock(&self.status) = status;
+    }
+
+    fn is_wanted(&self) -> bool {
+        !self.unwanted.load(Ordering::SeqCst)
+    }
 }
 
 pub struct Updater {
-    status: Shared,
+    talk: Arc<Talk>,
     installation: Option<Arc<Installation>>,
+}
+
+impl Drop for Updater {
+    /// Waits for a swap that has begun, which takes a moment, and lets no other begin.
+    fn drop(&mut self) {
+        *lock(&self.talk.closing) = true;
+    }
 }
 
 impl Updater {
@@ -153,13 +202,18 @@ impl Updater {
             None => Status::Unavailable,
         };
         Self {
-            status: Arc::new(Mutex::new(status)),
+            talk: Arc::new(Talk::new(status)),
             installation: installation.map(Arc::new),
         }
     }
 
     pub fn status(&self) -> Status {
-        *lock(&self.status)
+        *lock(&self.talk.status)
+    }
+
+    /// Gives up an update that [`Self::start`] has begun, if it is not in place yet.
+    pub fn stop(&self) {
+        self.talk.unwanted.store(true, Ordering::SeqCst);
     }
 
     /// Looks for a newer version and installs it. Does nothing while that is under way or done.
@@ -167,21 +221,23 @@ impl Updater {
         let Some(installation) = self.installation.clone() else {
             return;
         };
-        let mut status = lock(&self.status);
+        let mut status = lock(&self.talk.status);
+        self.talk.unwanted.store(false, Ordering::SeqCst);
         if status.is_busy() || matches!(*status, Status::Ready(_)) {
             return;
         }
         *status = Status::Checking;
-        let shared = self.status.clone();
+        let talk = self.talk.clone();
         let work = move || {
-            let end = match installation.update(|status| *lock(&shared) = status) {
+            let end = match installation.update(&talk) {
                 Ok(end) => end,
-                Err((problem, cause)) => {
+                Err(Stop::Unwanted) => Status::Idle,
+                Err(Stop::Problem(problem, cause)) => {
                     eprintln!("no update: {cause}");
                     Status::Problem(problem)
                 }
             };
-            *lock(&shared) = end;
+            talk.tell(end);
         };
         if let Err(error) = thread::Builder::new().name("updater".into()).spawn(work) {
             eprintln!("no update: {error}");

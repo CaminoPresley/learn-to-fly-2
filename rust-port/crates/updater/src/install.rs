@@ -1,4 +1,4 @@
-use super::{App, Problem, Status, Version};
+use super::{App, Problem, Status, Talk, Version, lock};
 use sha2::{Digest, Sha256};
 use std::{
     error::Error,
@@ -6,17 +6,30 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
-    time::Duration,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant, SystemTime},
 };
 
 /// More than any package will ever be.
 const MOST_BYTES: u64 = 1 << 30;
 
-type Failure = (Problem, String);
+/// Marks a folder as made here, and is locked as long as it is in use.
+const MARK: &str = "made-by-the-updater";
 
-fn because<E: Display>(problem: Problem) -> impl Fn(E) -> Failure {
-    move |error| (problem, error.to_string())
+/// Why there is no new version in place.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stop {
+    Unwanted,
+    Problem(Problem, String),
+}
+
+fn because<E: Display>(problem: Problem) -> impl Fn(E) -> Stop {
+    move |error| Stop::Problem(problem, error.to_string())
+}
+
+fn failed(cause: impl Into<String>) -> Stop {
+    Stop::Problem(Problem::Failed, cause.into())
 }
 
 /// This copy of the game, and where newer ones come from.
@@ -30,6 +43,11 @@ pub struct Installation {
     target: PathBuf,
     /// Where that lies inside the unpacked package.
     unpacked: PathBuf,
+    /// Where the program lies inside the target. Empty if it is the target.
+    program: PathBuf,
+    /// The program as it was at the start. Should it change, someone else has replaced it.
+    look: Option<(u64, SystemTime)>,
+    ask_version: fn(&Path) -> io::Result<String>,
 }
 
 impl Installation {
@@ -57,46 +75,93 @@ impl Installation {
         } else {
             return None;
         };
-        Some(Self {
+        let mut installation = Self {
             version: Version::parse(app.version)?,
             bin,
             releases: releases.trim_end_matches('/').to_owned(),
             package: format!("{bin}-{package}"),
             target,
             unpacked: unpacked.into(),
-        })
+            program: if cfg!(target_os = "macos") {
+                Path::new("Contents/MacOS").join(bin)
+            } else {
+                PathBuf::new()
+            },
+            look: None,
+            ask_version,
+        };
+        installation.look = installation.look_now();
+        Some(installation)
     }
 
-    /// Beside the target, so that the swap is a mere renaming.
-    fn workshop(&self) -> PathBuf {
-        self.target.with_file_name(format!(".{}-update", self.bin))
+    /// `of` itself if the program is all there is: joining nothing would add a slash.
+    fn program_in(&self, of: &Path) -> PathBuf {
+        if self.program.as_os_str().is_empty() {
+            of.to_owned()
+        } else {
+            of.join(&self.program)
+        }
     }
 
-    /// Windows cannot delete the old version while it runs, so that is left for the next start.
+    fn look_now(&self) -> Option<(u64, SystemTime)> {
+        let data = fs::metadata(self.program_in(&self.target)).ok()?;
+        Some((data.len(), data.modified().ok()?))
+    }
+
+    /// The names of the folders for work in progress begin like this. They are beside the target,
+    /// so that the swap is a mere renaming.
+    fn prefix(&self) -> String {
+        format!(".{}-update-", self.bin)
+    }
+
+    /// Removes what was left behind. Windows cannot delete the old version while it runs, so that
+    /// stays until the next start.
     pub fn tidy(&self) {
-        fs::remove_dir_all(self.workshop()).ok();
+        // Should the game itself be missing, the only copy of it may be in there.
+        if !self.target.exists() {
+            return;
+        }
+        let beside = self.target.parent().map(fs::read_dir);
+        for entry in beside.into_iter().flatten().flatten().flatten() {
+            let ours = entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&self.prefix());
+            if ours {
+                remove_if_unused(&entry.path());
+            }
+        }
     }
 
-    pub fn update(&self, tell: impl Fn(Status)) -> Result<Status, Failure> {
+    pub fn update(&self, talk: &Talk) -> Result<Status, Stop> {
         let agent = self.agent();
-        let Some(version) = self.newest(&agent)? else {
+        let newest = self.newest(&agent)?;
+        let Some(version) = newest.filter(|version| *version > self.version) else {
             return Ok(Status::Newest);
         };
-        if version <= self.version {
-            return Ok(Status::Newest);
-        }
-        tell(Status::Downloading {
+        wanted(talk)?;
+        talk.tell(Status::Downloading {
             version,
             percent: 0,
         });
         // Before the download, which would be for nothing in a folder that cannot be written. macOS
         // shows an app that was not moved since its download in such a folder.
         self.tidy();
-        let workshop = self.workshop();
-        fs::create_dir(&workshop).map_err(because(Problem::Folder))?;
-        let result = self.fetch_and_swap(&agent, version, &workshop, tell);
+        let (workshop, mark) = self.open_workshop().map_err(because(Problem::Folder))?;
+        let result = self.fetch_and_swap(&agent, version, &workshop, talk);
+        drop(mark);
         self.tidy();
         result.map(|()| Status::Ready(version))
+    }
+
+    fn open_workshop(&self) -> io::Result<(PathBuf, fs::File)> {
+        let name = format!("{}{}", self.prefix(), std::process::id());
+        let folder = self.target.with_file_name(name);
+        fs::create_dir(&folder)?;
+        let mark = fs::File::create(folder.join(MARK))?;
+        // Some disks know no locks.
+        mark.try_lock().ok();
+        Ok((folder, mark))
     }
 
     fn agent(&self) -> ureq::Agent {
@@ -111,12 +176,12 @@ impl Installation {
     }
 
     /// `None` before the first release.
-    fn newest(&self, agent: &ureq::Agent) -> Result<Option<Version>, Failure> {
+    fn newest(&self, agent: &ureq::Agent) -> Result<Option<Version>, Stop> {
         let url = format!("{}/latest/download/VERSION", self.releases);
         match read_text(agent, &url) {
             Ok(text) => Version::parse(&text)
                 .map(Some)
-                .ok_or_else(|| (Problem::Failed, format!("{url} is not a version"))),
+                .ok_or_else(|| failed(format!("{url} is not a version"))),
             Err(ureq::Error::StatusCode(404)) => Ok(None),
             Err(error) => Err(because(Problem::Offline)(error)),
         }
@@ -127,50 +192,114 @@ impl Installation {
         agent: &ureq::Agent,
         version: Version,
         workshop: &Path,
-        tell: impl Fn(Status),
-    ) -> Result<(), Failure> {
+        talk: &Talk,
+    ) -> Result<(), Stop> {
         // By number, as "latest" may change in between.
         let folder = format!("{}/download/v{version}", self.releases);
         let sums =
             read_text(agent, &format!("{folder}/SHA256SUMS")).map_err(because(Problem::Offline))?;
-        let wanted = checksum_of(&self.package, &sums)
-            .ok_or_else(|| (Problem::Failed, format!("no checksum for {}", self.package)))?;
-        let package = workshop.join(&self.package);
-        let found = download(
-            agent,
-            &format!("{folder}/{}", self.package),
-            &package,
-            |p| {
-                tell(Status::Downloading {
-                    version,
-                    percent: p,
-                });
-            },
-        )
-        .map_err(because(Problem::Offline))?;
-        if !found.eq_ignore_ascii_case(wanted) {
-            let cause = format!("{} does not match its checksum", self.package);
-            return Err((Problem::Failed, cause));
+        let name = &self.package;
+        let sum =
+            checksum_of(name, &sums).ok_or_else(|| failed(format!("no checksum for {name}")))?;
+        let package = workshop.join(name);
+        let go_on = |percent| {
+            if talk.is_wanted() {
+                talk.tell(Status::Downloading { version, percent });
+            }
+            talk.is_wanted()
+        };
+        wanted(talk)?;
+        let found = download(agent, &format!("{folder}/{name}"), &package, go_on);
+        wanted(talk)?;
+        if !found
+            .map_err(because(Problem::Offline))?
+            .eq_ignore_ascii_case(sum)
+        {
+            return Err(failed(format!("{name} does not match its checksum")));
         }
-        unpack(&package, workshop)
-            .and_then(|()| self.swap(workshop))
-            .map_err(because(Problem::Failed))
+        unpack(&package, workshop).map_err(because(Problem::Failed))?;
+        self.try_out(version, &workshop.join(&self.unpacked))?;
+
+        let closing = lock(&talk.closing);
+        wanted(talk)?;
+        if *closing {
+            return Err(Stop::Unwanted);
+        }
+        if self.look.is_none() || self.look != self.look_now() {
+            return Err(failed("the game was replaced meanwhile"));
+        }
+        self.swap(workshop).map_err(because(Problem::Failed))
+    }
+
+    /// The new version must be complete and start on this computer.
+    fn try_out(&self, version: Version, new: &Path) -> Result<(), Stop> {
+        let answer = (self.ask_version)(&self.program_in(new))
+            .map_err(|error| failed(format!("the new version does not start: {error}")))?;
+        if Version::parse(&answer) == Some(version) {
+            Ok(())
+        } else {
+            Err(failed(format!("version {version} calls itself {answer:?}")))
+        }
     }
 
     /// The old version goes back if the new one cannot take its place.
     fn swap(&self, workshop: &Path) -> io::Result<()> {
         let new = workshop.join(&self.unpacked);
-        if !new.exists() {
-            return Err(io::Error::other("the package does not hold the game"));
+        #[cfg(target_os = "linux")]
+        return fs::rename(new, &self.target);
+        // In one step, where the disk can.
+        #[cfg(target_os = "macos")]
+        if exchange(&new, &self.target).is_ok() {
+            return Ok(());
         }
-        if cfg!(target_os = "linux") {
-            return fs::rename(new, &self.target);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let old = workshop.join("old");
+            fs::rename(&self.target, &old)?;
+            fs::rename(new, &self.target).inspect_err(|_| {
+                fs::rename(&old, &self.target).ok();
+            })
         }
-        let old = workshop.join("old");
-        fs::rename(&self.target, &old)?;
-        fs::rename(new, &self.target).inspect_err(|_| {
-            fs::rename(&old, &self.target).ok();
-        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn exchange(a: &Path, b: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)?)
+}
+
+fn wanted(talk: &Talk) -> Result<(), Stop> {
+    if talk.is_wanted() {
+        Ok(())
+    } else {
+        Err(Stop::Unwanted)
+    }
+}
+
+/// Deletes a folder from [`Installation::open_workshop`], unless another copy works in it.
+fn remove_if_unused(folder: &Path) {
+    let Ok(mark) = fs::File::open(folder.join(MARK)) else {
+        return;
+    };
+    if matches!(mark.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+        return;
+    }
+    drop(mark);
+    // The mark goes last, so that a folder which cannot be emptied yet is known the next time.
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut empty = true;
+    for entry in entries.filter(|entry| entry.file_name() != MARK) {
+        let path = entry.path();
+        let gone = if path.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        };
+        empty &= gone.is_ok();
+    }
+    if empty {
+        fs::remove_dir_all(folder).ok();
     }
 }
 
@@ -186,12 +315,12 @@ fn checksum_of<'a>(name: &str, sums: &'a str) -> Option<&'a str> {
     })
 }
 
-/// Writes the file and returns its checksum. `tell` hears each new percentage.
+/// Writes the file and returns its checksum. `go_on` hears the percentage and may end it.
 fn download(
     agent: &ureq::Agent,
     url: &str,
     path: &Path,
-    tell: impl Fn(u8),
+    go_on: impl Fn(u8) -> bool,
 ) -> Result<String, Box<dyn Error>> {
     let body = agent.get(url).call()?.into_body();
     let size = body.content_length();
@@ -199,7 +328,7 @@ fn download(
     let mut file = fs::File::create(path)?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 1 << 16];
-    let (mut done, mut told) = (0, 0);
+    let mut done = 0;
     loop {
         let count = reader.read(&mut buffer)?;
         if count == 0 {
@@ -209,9 +338,8 @@ fn download(
         hash.update(&buffer[..count]);
         done += count as u64;
         let percent = size.map_or(0, |size| (done * 100 / size.max(1)).min(100) as u8);
-        if percent != told {
-            told = percent;
-            tell(percent);
+        if !go_on(percent) {
+            return Err("not wanted any more".into());
         }
     }
     file.sync_all()?;
@@ -237,6 +365,37 @@ fn unpack(package: &Path, folder: &Path) -> io::Result<()> {
     } else {
         Err(io::Error::other(format!("unpacking ended with {status}")))
     }
+}
+
+/// See [`answers_for_its_version`](crate::answers_for_its_version).
+fn ask_version(program: &Path) -> io::Result<String> {
+    let mut child = Command::new(program)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // A virus scanner may look at it first.
+    let limit = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() > limit {
+            child.kill().ok();
+            child.wait().ok();
+            return Err(io::Error::other("no answer"));
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    if !status.success() {
+        return Err(io::Error::other(format!("it ended with {status}")));
+    }
+    let mut answer = String::new();
+    if let Some(output) = child.stdout.take() {
+        output.take(100).read_to_string(&mut answer)?;
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]

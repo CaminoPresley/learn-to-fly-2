@@ -120,5 +120,10 @@ pub(crate) fn labelled(name: &str, caption: &str) -> impl Bundle {
     let field = art::info(name)
         .text_box("/label")
         .expect("blank buttons have a label field");
-    (button(name), children![Label::in_box(&field, caption)])
+    let (mut label, place) = Label::in_box(&field, caption);
+    if label.color.luminance() > 0.5 {
+        // Under the mouse the button turns almost white.
+        label = label.outline(options::INK);
+    }
+    (button(name), children![(label, place)])
 }

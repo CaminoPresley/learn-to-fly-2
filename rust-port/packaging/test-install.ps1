@@ -9,6 +9,14 @@ $dir = "$env:LOCALAPPDATA\Programs\$($app.TITLE)"
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$($app.TITLE).lnk"
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$bin"
 function Assert($ok, $message) { if (-not $ok) { throw $message } }
+# Wait-Process is content with an exit code, which a process has before it is gone.
+function Stop-Game($process) {
+    $process | Stop-Process
+    for ($i = 0; Get-Process -Id $process.Id -ErrorAction SilentlyContinue; $i++) {
+        Assert ($i -lt 300) 'the game did not go away'
+        Start-Sleep -Milliseconds 100
+    }
+}
 Assert (-not (Test-Path $dir)) "$dir already exists: uninstall it first"
 
 $work = New-Item -ItemType Directory (Join-Path $env:TEMP "ltf-$(Get-Random)")
@@ -75,7 +83,9 @@ try {
     $release = New-Item -ItemType Directory "$work\download\v99.0.0"
     New-Item -ItemType Directory "$work\latest\download" | Out-Null
     Set-Content -Encoding ascii "$work\latest\download\VERSION" '99.0.0'
-    Set-Content -Encoding ascii "$release\$name" 'a new version'
+    # The game starts a new version with --version before it takes it.
+    Add-Type -OutputType ConsoleApplication -OutputAssembly "$release\$name" `
+        -TypeDefinition 'class Next { static void Main() { System.Console.WriteLine("99.0.0"); } }'
     $new = (Get-FileHash "$release\$name").Hash
     Set-Content -Encoding ascii "$release\SHA256SUMS" "$($new.ToLower())  $name"
     $env:LTF_SHOT = $env:LTF_SHOT_WINDOW = $null
@@ -89,7 +99,7 @@ try {
     }
     Assert $updated 'the game did not update itself'
     Assert (-not $running.HasExited) 'the game did not keep running'
-    $running | Stop-Process -PassThru | Wait-Process
+    Stop-Game $running
     $env:LTF_DATA = $env:LTF_UPDATE_URL = $null
 
     '== Update'
@@ -106,7 +116,7 @@ try {
     Assert (-not $running.HasExited) 'the game did not keep running'
     $message = ''
     try { Invoke-RestMethod "$url/install.ps1" | Invoke-Expression } catch { $message = "$_" }
-    $running | Stop-Process -PassThru | Wait-Process
+    Stop-Game $running
     Assert ($message -like '*is running*') "updating a running game said: $message"
     Assert ((Get-FileHash "$dir\$bin.exe").Hash -eq $hash) 'the running game was changed'
 

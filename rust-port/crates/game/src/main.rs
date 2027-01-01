@@ -20,6 +20,9 @@ use kit::{
 };
 
 fn main() -> AppExit {
+    if updater::answers_for_its_version(env!("CARGO_PKG_VERSION")) {
+        return AppExit::Success;
+    }
     let quiet = std::env::var_os("LTF_SHOT").is_some();
     let refuse = |problem: String| {
         crash::refuse(&problem, quiet);

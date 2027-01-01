@@ -10,3 +10,6 @@ publish.workspace = true
 [dependencies]
 sha2 = "0.11"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1", features = ["fs"] }

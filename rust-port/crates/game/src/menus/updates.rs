@@ -32,11 +32,14 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(Update, (look_by_itself, show_progress, show_notice));
 }
 
-/// At the start, and when the player turns automatic updates on.
+/// At the start, and when the player turns automatic updates on. Turning them off also ends what has
+/// begun.
 fn look_by_itself(session: Res<Session>, updates: Res<Updates>, mut was_on: Local<bool>) {
     let on = session.options().auto_update;
     if on && !*was_on {
         updates.start();
+    } else if *was_on && !on {
+        updates.stop();
     }
     *was_on = on;
 }
